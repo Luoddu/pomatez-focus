@@ -2,7 +2,7 @@ import React, {useEffect, useRef, useState} from 'react';
 import {createPortal} from 'react-dom';
 import type {Reading,healthView} from '../../../../electron/src/focus/health';
 
-import { meals, observations, readScore, saveScore, satietyLabel, satietyTone, weekend } from '../satiety';
+import { meals, observations, readScore, saveScore, satietyColor, satietyLabel, satietyTone, satietyTrack, trendLength, weekend } from '../satiety';
 import type { Meal } from '../satiety';
 
 type View=ReturnType<typeof healthView>;
@@ -15,10 +15,13 @@ const macroKeys=['carbs','protein','fat'] as const;
 
 function Trend({view,edit}:{view:View;edit:()=>void}){
   const [fat,setFat]=useState(false),[selected,select]=useState<number|null>(null);
-  const [long,toggle]=useState(false);
+  const [range,setRange]=useState('auto');
   const {goals}=view;
-  const days=long?view.days:view.days.slice(-15);
+  const automatic=trendLength(view.days);
+  const long=range==='full';
+  const days=long?view.days:view.days.slice(range==='auto'?-automatic:-15);
   const last=days.length-1;
+  const ticks=[1,2,3].map(n=>Math.round(n*last/4));
   const W=600;
   const x=(i:number)=>8+i*(W-16)/last;
   const series:{key:'weight'|'fatPercent'|'kcal'|'weekMinutes'|'minutes'; color:string; y:number; h:number; target?:number; pad:number}[]=[
@@ -47,10 +50,15 @@ function Trend({view,edit}:{view:View;edit:()=>void}){
     <button type="button" className="hd-key body" title="切换体重或体脂率" onClick={()=>setFat(!fat)}>{fat?'体脂率':'体重'}⌄</button>
     <span className="hd-key intake">摄入</span><span className="hd-key activity" title={long?'近 7 天累计分钟数':'当日已记录的运动分钟数'}>运动</span>
     <span className="hd-legend"><i/>实测 <i/>插值</span>
-    <button type="button" className="hd-range" title="切换近 15 天或近两个月" onClick={()=>{toggle(!long);select(null);}}>{long?'近两月':'近15天'}⌄</button>
+    <select className="hd-range" aria-label="身体趋势时间范围" title="自动从近 15 天随记录延长到近两个月"
+      value={range} onChange={e=>{setRange(e.target.value);select(null);}}>
+      <option value="auto">自动 · {automatic}天</option>
+      <option value="short">近15天</option>
+      <option value="full">近两月</option>
+    </select>
     <button type="button" className="hd-entry" onClick={edit} title="称重、饮食、运动与目标">记录</button></header>
     <div className="hd-graph" onPointerLeave={()=>select(null)}>
-    <svg viewBox={'0 0 '+W+' 100'} preserveAspectRatio="none" aria-label={long?'近两月身体指标、摄入及七天累计运动时间':'近15天身体指标、摄入及每日运动时间'} role="img">
+    <svg viewBox={'0 0 '+W+' 100'} preserveAspectRatio="none" aria-label={long?'近两月身体指标、摄入及七天累计运动时间':'近'+days.length+'天身体指标、摄入及每日运动时间'} role="img">
       {monthStarts.map(i=><line key={i} x1={x(i)} x2={x(i)} y1="0" y2="96" className="hd-guide"/>)}
       {series.map((s,j)=>{
         const {key,color,target}=s;
@@ -64,7 +72,7 @@ function Trend({view,edit}:{view:View;edit:()=>void}){
             return <path key={index} fill="none" className={index-prev.index>1?'hd-gap':'hd-real'}
               d={'M'+x(prev.index)+' '+cy(prev.value)+' L'+x(index)+' '+cy(value)}/>;
           })}
-          {points.map(p=>(key!=='weekMinutes'||days[p.index].minutes>0)&&<circle key={p.index} cx={x(p.index)} cy={cy(p.value)} r={long?1.9:2.9} fill="currentColor"/>)}
+          {points.map(p=>(key!=='weekMinutes'||days[p.index].minutes>0)&&<circle key={p.index} cx={x(p.index)} cy={cy(p.value)} r={2.9-(last-14)/46} fill="currentColor"/>)}
         </g>;
       })}
       {selected!==null&&<line className="hd-cursor" x1={x(selected)} x2={x(selected)} y1="0" y2="100"/>}
@@ -77,7 +85,7 @@ function Trend({view,edit}:{view:View;edit:()=>void}){
     {d&&<div className={'hd-tip '+(selected!>last/2?'left':'right')}>{d.day} · {fat?'体脂率':'体重'} {reading(0,fat?'%':'kg')} · 摄入 {reading(1,'千卡')}{d.unknownEnergy?'（部分估算缺失）':''}<br/>{d.activities.join('、')||'无运动记录'} · {!long&&<>当日 {reading(2,'分钟')} · </>}近七天已记 {long?reading(2,'分钟'):(d.weekMinutes??0)+' 分钟'}</div>}
     {!days.some(d=>d.weight!==null||d.fatPercent!==null||d.meals||d.minutes)&&selected===null&&<span className="hd-empty">称重、记餐或运动后，在这里看趋势</span>}
     </div><div className="hd-dates"><small>{Number(days[0].day.slice(5,7))}/{Number(days[0].day.slice(-2))}</small>
-      {(long?monthStarts.filter(i=>i>6&&i<last-5):[3,7,11]).map(i=><small key={i} style={{left:100*x(i)/W+'%'}}>{long?Number(days[i].day.slice(5,7))+'月':days[i].day.slice(5).replace('-','/')}</small>)}
+      {(long?monthStarts.filter(i=>i>6&&i<last-5):ticks).map(i=><small key={i} style={{left:100*x(i)/W+'%'}}>{long?Number(days[i].day.slice(5,7))+'月':days[i].day.slice(5).replace('-','/')}</small>)}
       <small>今天</small></div></section>;
 }
 
@@ -103,9 +111,10 @@ function Satiety({days}:{days:Day[]}) {
   const scores=history.flatMap(col=>col.scores).filter((n):n is number=>typeof n==='number');
   const recorded=history[history.length-1].scores[meals.indexOf(meal)];
   const value=draft??recorded??7;
-  const description=value+' 分饱 · '+satietyLabel(value);
-  const summary='适中 '+scores.filter(n=>satietyTone(n)==='green').length+' / '+scores.length+' 餐';
   const tone=satietyTone(value);
+  const warning=tone==='warning';
+  const description=value+' 分饱'+(warning?'！':'')+' · '+satietyLabel(value);
+  const summary='适中 '+scores.filter(n=>satietyTone(n)==='green').length+' / '+scores.length+' 餐';
   function save(){
     if(stamp().slice(0,10)!==today){report('日期已变，请刷新后重试');return;}
     try{
@@ -121,17 +130,17 @@ function Satiety({days}:{days:Day[]}) {
       <div className="sat-meals">{meals.map(name=><button type="button" key={name} aria-pressed={meal===name}
         onClick={()=>{choose(name);change(null);report('');showHint('');}}>{name}</button>)}</div>
     </header>
-    <div className={'sat-row sat-'+tone}>
+    <div className={'sat-row sat-'+tone} style={{'--sat-color':satietyColor(value),'--sat-track':satietyTrack} as React.CSSProperties}>
       <svg viewBox="0 0 24 24" aria-hidden="true" width="21" height="21">
         <circle cx="12" cy="12" r="11" fill="var(--sat-color)"/>
-        <g stroke="#383b33" strokeWidth="1.5" fill="none" strokeLinecap="round">
-          <path d={tone==='red'?'M6 8l3 2-3 1m12-3-3 2 3 1':'M8 9v1m8-1v1'}/>
-          <path d={tone==='green'?'M7 14q5 7 10 0':tone==='red'?'M8 17q4-5 8 0':'M9 15h6'}/>
+        <g stroke={warning?'white':'#30362e'} strokeWidth="1.5" fill="none" strokeLinecap="round">
+          <path d={tone==='red'||warning?'M6 8l3 2-3 1m12-3-3 2 3 1':'M8 9v1m8-1v1'}/>
+          <path d={tone==='green'?'M7 14q5 7 10 0':tone==='light'?'M9 15h6':'M8 17q4-5 8 0'}/>
         </g>
       </svg>
-      <output htmlFor="sat-score">{value} 分饱</output>
+      <output htmlFor="sat-score">{value} 分饱{warning&&'!'}</output>
       <input id="sat-score" type="range" min="0" max="12" step="0.1" value={value} aria-label={meal+'饱腹感，0 到 12 分'}
-        title="0 还饿 · 7 适中 · 10 很撑 · 12 吃撑了，走动都难" aria-valuetext={description}
+        title="0 还饿 · 5–7.5 适中 · 10 很撑！ · 12 吃撑了，走动都难！" aria-valuetext={description}
         onChange={e=>{change(e.currentTarget.valueAsNumber);report('');}}/>
       <button type="button" className="sat-record" onClick={save} disabled={recorded===undefined||recorded===value}>
         {recorded===undefined?'异常':recorded===value?'已记':recorded===null?'记录':'更新'}
@@ -144,10 +153,12 @@ function Satiety({days}:{days:Day[]}) {
       <div>{meals.map(m=><span key={m}>{m[0]}</span>)}</div>
       {history.map(({day,scores})=><div key={day} className={weekend(day)?'sat-weekend':''}>
         {scores.map((score,i)=>{
-          const detail=day.slice(5).replace('-','/')+' '+meals[i]+' '+(score===undefined?'异常':score===null?'未记':score+' 分饱');
+          const mark=typeof score==='number'&&satietyTone(score)==='warning'?'!':'';
+          const detail=day.slice(5).replace('-','/')+' '+meals[i]+' '+(score===undefined?'异常':score===null?'未记':score+' 分饱'+mark);
           return <span key={meals[i]} role="img" title={detail} aria-label={detail}
             onPointerEnter={()=>showHint(detail)} onPointerLeave={()=>showHint('')}>
-            {score===undefined?'!':<i className={score===null?'sat-empty':'sat-'+satietyTone(score)}/>}
+            {score===undefined?'?':score===null?<i className="sat-empty"/>:
+              <i className={'sat-'+satietyTone(score)} style={{background:satietyColor(score)}}>{mark}</i>}
           </span>;
         })}
       </div>)}

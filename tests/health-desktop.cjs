@@ -36,9 +36,19 @@ app.whenReady().then(async()=>{try{
  await until("document.querySelector('.begin-title').textContent==='开始专注' && document.querySelector('.begin-sub').textContent.includes('已选')");
  await js("document.querySelector('.chip:not(:disabled)').click()");
  await until("document.querySelector('.begin-title').textContent==='整理科研上下文'");
- await js("document.querySelector('.hd-range').click()");
+ const range=mode=>js("(()=>{const s=document.querySelector('.hd-range');s.value='"+mode+"';s.dispatchEvent(new Event('change',{bubbles:true}))})()");
+ assert.equal(await js("document.querySelector('.hd-range').value"),'auto');
+ assert.equal(await js("document.querySelector('.hd-probe').max"),'14');
+ for(const n of [15,16,31]){
+   assert.equal((await call(query('record',{entry:{kind:'body',at:past(n),weight:73+n/25}}),process.env.POMATEZ_PROFILE)).ok,true);
+   await until("document.querySelector('.hd-probe').max==='"+n+"'");
+ }
+ await range('full');
  await until("document.querySelector('.hd-probe').max==='60'");
- await js("document.querySelector('.hd-range').click()");
+ await range('short');
+ await until("document.querySelector('.hd-probe').max==='14'");
+ await range('auto');
+ await until("document.querySelector('.hd-probe').max==='31'");
  await js("document.querySelector('.hd-key.body').click()");
  await until("document.querySelector('.hd-key.body').textContent.includes('体脂率')");
  await js("document.querySelector('.hd-key.body').click()");
@@ -51,8 +61,22 @@ app.whenReady().then(async()=>{try{
    await until("document.querySelector('.sat-record').textContent==='已记'");
  }
  await score(0,0);await score(1,12);await score(2,7);
- assert.deepEqual(await js("Array.from(document.querySelectorAll('.sat-days>div:last-child i'),i=>i.className)"),['sat-yellow','sat-red','sat-green']);
- await score(0,7.1);
+ const dots=()=>js("Array.from(document.querySelectorAll('.sat-days>div:last-child i'),i=>i.className)");
+ assert.deepEqual(await dots(),['sat-light','sat-warning','sat-green']);
+ await score(0,5);await score(2,7.5);
+ assert.ok(await js("document.querySelector('.sat-info').textContent.includes('适中 2 / 3 餐')"));
+ await score(0,7.6);await score(1,9.9);
+ assert.deepEqual(await dots(),['sat-red','sat-red','sat-green']);
+ assert.equal(await js("document.querySelector('.sat-days').textContent.includes('!')"),false);
+ const reds=[];
+ for(const n of [10,11,12]){
+   await score(1,n);
+   assert.equal(await js("document.querySelector('.sat-days>div:last-child .sat-warning').textContent"),'!');
+   assert.ok(await js("document.querySelector('.sat-row output').textContent.endsWith('!')"));
+   reds.push(await js("Number(getComputedStyle(document.querySelector('.sat-warning i, i.sat-warning')).backgroundColor.split(' ')[1])"));
+ }
+ assert.ok(reds[0]>reds[1]&&reds[1]>reds[2],JSON.stringify(reds));
+ await score(0,5);
  assert.equal(await js("document.querySelectorAll('.sat-days .sat-empty').length"),42);
  await js("document.querySelector('.hd-entry').click()");
  await until("!!document.querySelector('.hd-dialog[open]')");
@@ -68,7 +92,7 @@ app.whenReady().then(async()=>{try{
  assert.equal(state.days[60].kcal,1558);
  // Populate the previous fortnight only in the disposable fixture.
  if(process.env.FARM_TEST_SCREENSHOT){
-   const marks=[7,7.3,7,8,7,7,6.8,7,10,7,7.5,7,8.2,7];
+   const marks=[7,5,4.5,8,7,7,6.8,7,10,7,7.5,7,9.4,7];
    for(let i=1;i<=14;i++){
      const entries=[];
      if(![2,6,7,11].includes(i))entries.push({kind:'body',weight:73+Math.sin(i*1.42)*.45+i*.047});
@@ -87,7 +111,8 @@ app.whenReady().then(async()=>{try{
  win.webContents.reload();await until("document.querySelectorAll('.sat-days>div:last-child .sat-green').length===2");
  await js("document.querySelectorAll('.sat-meals button')[1].click()");
  await until("document.querySelector('#sat-score').value==='12'");
- await js("document.querySelectorAll('.sat-meals button')[2].click()");
+ assert.equal(await js("document.querySelector('.hd-probe').max"),'31');
+ assert.deepEqual(await dots(),['sat-green','sat-warning','sat-green']);
  for(const [w,h] of [[1460,900],[860,760]]){
    win.setSize(w,h);
    await until(w<=900?"window.innerWidth<=900":"window.innerWidth>900");
@@ -103,7 +128,7 @@ app.whenReady().then(async()=>{try{
    if(process.env.FARM_TEST_SCREENSHOT)fs.writeFileSync(path.resolve('artifacts','health-'+w+'.png'),(await win.webContents.capturePage()).toPNG());
    if(process.env.FARM_TEST_SCREENSHOT&&w===1460){
      const box=await js("(()=>{const r=document.querySelector('.farm-field').getBoundingClientRect(),b=document.querySelector('.action-bar').getBoundingClientRect();return {x:Math.floor(r.x)-5,y:Math.floor(r.y)-5,width:Math.ceil(r.width)+10,height:Math.ceil(b.bottom-r.y)+10}})()");
-     fs.writeFileSync(path.resolve('artifacts','farm-186.png'),(await win.webContents.capturePage(box)).resize({width:1100}).toPNG());
+     fs.writeFileSync(path.resolve('artifacts','farm-188.png'),(await win.webContents.capturePage(box)).resize({width:1100}).toPNG());
    }
    assert.ok(rects[0][1]<=rects[2][0]+1 && rects[2][1]<=rects[1][1]+1 && rects[1][1]<=rects[3][0]+1,JSON.stringify(rects));
  }

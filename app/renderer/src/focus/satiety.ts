@@ -2,9 +2,34 @@ export const meals = ["早餐", "午餐", "晚餐"] as const;
 export type Meal = typeof meals[number];
 
 export function satietyTone(score: number) {
-  if (score >= 9) return "red";
-  if (score >= 6.5 && score <= 7.5) return "green";
-  return "yellow";
+  if (score < 5) return "light";
+  if (score <= 7.5) return "green";
+  return score < 10 ? "red" : "warning";
+}
+
+// Use the same stops for the slider, its thumb, the face and saved meals.
+const pale = "#a0e1bd", green = "#37b77d";
+const blush = "#fa8179", red = "#d8323e", deep = "#790d29";
+export function satietyColor(score: number) {
+  const tone = satietyTone(score);
+  if (tone === "light") return pale;
+  if (tone === "green") return green;
+  const warning = tone === "warning";
+  const progress = warning ? (score - 10) / 2 : (score - 7.5) / 2.5;
+  return 'color-mix(in srgb, '+(warning ? deep : red)+' '+Math.round(progress*100)+'%, '+(warning ? red : blush)+')';
+}
+
+// Range thumb centres travel from 8px to width - 8px.
+const stop = (score: number) => 'calc(8px + (100% - 16px) * '+(score/12)+')';
+export const satietyTrack = [
+  pale+' '+stop(5), green+' '+stop(5), green+' '+stop(7.5),
+  blush+' '+stop(7.5), red+' '+stop(10), deep+' '+stop(12)
+].join(', ');
+
+type TrendDay = {weight:number|null; fatPercent:number|null; meals:number; minutes:number};
+export function trendLength(days: TrendDay[]) {
+  const first = days.findIndex(d => d.weight !== null || d.fatPercent !== null || d.meals > 0 || d.minutes > 0);
+  return Math.min(days.length, 61, first < 0 ? 15 : Math.max(15, days.length - first));
 }
 
 export function satietyLabel(score: number) {
@@ -12,7 +37,7 @@ export function satietyLabel(score: number) {
   if (score >= 10) return "很撑";
   if (score >= 9) return "过饱";
   if (score > 7.5) return "有点饱";
-  if (score >= 6.5) return "适中";
+  if (score >= 5) return "适中";
   return score < 4 ? "还饿" : "还没吃饱";
 }
 

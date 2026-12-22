@@ -6,7 +6,8 @@
 .hd-trend{container:trends / inline-size}
 .hd-trend header{gap:9px}
 .hd-range,.hd-entry{font-size:11px;color:var(--muted);background:none;padding:0;border:0;white-space:nowrap}
-.hd-range{margin-left:auto}
+.hd-range{margin-left:auto;cursor:pointer;font-family:inherit}
+.hd-range option{background:var(--card);color:var(--text)}
 .hd-entry:hover,.hd-range:hover{text-decoration:underline}
 .hd-legend{display:flex;gap:4px;align-items:center;font-size:10px;color:var(--muted);white-space:nowrap}
 .hd-legend i{width:6px;height:6px;background:currentColor;border-radius:50%}
@@ -25,16 +26,16 @@
 .sat-meals button[aria-pressed=true]{background:#43ac8026;color:var(--text);font-weight:600}
 .sat-meals button:hover{background:#43ac8017}
 .sat-row{display:flex;gap:5px;align-items:center;height:36px}
-.sat-row output{font-size:11px;white-space:nowrap;min-width:42px;font-variant-numeric:tabular-nums}
-.sat-red{--sat-color:#ee7366}.sat-yellow{--sat-color:#f1b84e}.sat-green{--sat-color:#47bf8b}.sat-empty{--sat-color:var(--border)}
+.sat-row output{font-size:11px;white-space:nowrap;min-width:52px;font-variant-numeric:tabular-nums}
+.sat-warning output{color:var(--sat-color);font-weight:700}
 .sat-row input{flex:1;min-width:0;width:0;height:26px;background:none;appearance:none;cursor:grab;margin:0}
 .sat-row input:active{cursor:grabbing}
-.sat-row input::-webkit-slider-runnable-track{height:8px;border-radius:8px;background:linear-gradient(to right,#f6cb78,#f6da8b 46%,#6ad59d 54%,#34ba80 58.33%,#6ad59d 62.5%,#f5c75e 68%,#f48b68 75%,#e9514e)}
+.sat-row input::-webkit-slider-runnable-track{height:8px;border-radius:8px;background:linear-gradient(to right,var(--sat-track))}
 .sat-row input::-webkit-slider-thumb{appearance:none;width:16px;height:16px;margin-top:-4px;border:3px solid #fff;border-radius:50%;background:var(--sat-color);box-shadow:0 1px 4px #11282755}
 .sat-row .sat-record{width:40px;background:#247856;color:white;padding:4px}
 .sat-row .sat-record:disabled{background:#43ac8026;color:var(--muted);cursor:default}
 .sat-info{font-size:10px;line-height:17px;border-top:1px solid var(--border);color:var(--muted)}
-.sat-red+.sat-info [role=status],.sat-info [role=alert]{color:var(--hd-body);font-weight:600}
+.sat-row:is(.sat-red,.sat-warning)+.sat-info [role=status],.sat-info [role=alert]{color:var(--hd-body);font-weight:600}
 .sat-days{display:grid;grid-template-columns:17px repeat(15,minmax(0,1fr));font-size:10px;line-height:15px;color:var(--muted)}
 .sat-days span{height:15px;display:grid;place-items:center}
 .sat-days>div:first-child span{justify-items:start}
@@ -44,8 +45,7 @@
 .hd-satiety .sat-record:disabled{opacity:1;color:var(--text)}
 .sat-days i{background:var(--sat-color);border-radius:50%;width:min(9px,75%);aspect-ratio:1}
 .sat-days span:hover i{transform:scale(1.18)}
-.sat-days .sat-red:before{content:'';display:block;background:#fff;width:58%;height:1.5px;margin:calc(50% - .75px) auto}
-.sat-days .sat-yellow:before{content:'';display:block;background:#85580b80;width:33%;aspect-ratio:1;border-radius:50%;margin:33% auto}
+.sat-days .sat-warning{display:grid;place-items:center;width:min(11px,94%);color:#fff;font:800 9px/1 Arial,sans-serif}
 .hd-dialog{width:min(400px,92vw);max-height:85vh;overflow:auto;border:1px solid #dbe1e5;border-radius:14px;padding:18px;background:#fff;color:#282e37;font:14px "Segoe UI","Microsoft YaHei",sans-serif}.hd-dialog::backdrop{background:#18263040}.hd-dialog header{justify-content:space-between}.hd-dialog button,.hd-dialog input,.hd-dialog select{font:inherit;color:inherit}.hd-dialog button{padding:4px 10px;background:#f4f6f7;border:1px solid #dee4e7;border-radius:7px}.hd-dialog .hd-tabs{display:flex;gap:6px;margin:14px 0}.hd-dialog [aria-pressed=true]{background:#e0f5ee;color:#177c60}.hd-dialog form,.hd-dialog label{display:grid;gap:5px}.hd-dialog form{gap:9px}.hd-fields{display:grid;grid-template-columns:1fr 1fr;gap:7px}.hd-dialog input,.hd-dialog select{border:1px solid #d9dee5;border-radius:6px;padding:6px;min-width:0}.hd-dialog details{margin-top:12px}.hd-dialog p[role=alert]{color:#af4840}
 @container diary (max-width:560px){.hd-satiety{border-left:0;padding:5px 0 0}.hd-trend,.hd-satiety{grid-column:1/-1}}
 .farm-field:has(> .health-diary:not(:empty)){height:auto;min-height:min-content}
