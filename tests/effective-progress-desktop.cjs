@@ -28,7 +28,9 @@ app.whenReady().then(async()=>{
   await win.webContents.debugger.sendCommand("Page.removeScriptToEvaluateOnNewDocument",{identifier:seed.identifier});win.webContents.debugger.detach();
   const before=await js(`({primary:document.querySelector('[data-stat="今日番茄"] strong').textContent,label:document.querySelector('[data-stat="今日番茄"] > span').textContent,actual:document.querySelector('.actual-tomatoes')?.textContent??null})`);
   before.progress=await js("window.focusApi.restState()");
-  assert.equal(before.primary,'14');assert.equal(before.label,'有效番茄');assert.equal(before.actual,null);
+  assert.equal(before.primary,'14');assert.equal(before.label,'今日番茄');assert.equal(before.actual,null);
+  assert.equal(await js(`document.querySelector('[data-stat="今日番茄"]').title`),'按有效番茄比例折算');
+  assert.equal(await js("document.querySelector('.farm-pile-text small').textContent.trim()"),'有效番茄');
   assert.match(await js("document.querySelector('.record-day.is-today .day-total').textContent"),/共 14 个番茄/);
   assert.match(await js("document.querySelector('.farm-caption').textContent"),/本周收获 14 个/);
   assert.match(await js("document.querySelector('.farm-caption').textContent"),/累计收获 14/);

@@ -22,8 +22,15 @@ function Trend({view,edit}:{view:View;edit:()=>void}){
   const days=long?view.days:view.days.slice(range==='auto'?-automatic:-15);
   const last=days.length-1;
   const ticks=[1,2,3].map(n=>Math.round(n*last/4));
-  const W=600;
+  const graph=useRef<HTMLDivElement>(null);
+  const [W,setWidth]=useState(240);
+  useEffect(()=>{
+    const observer=new ResizeObserver(([entry])=>setWidth(Math.max(96,Math.round(entry.contentRect.width))));
+    if(graph.current)observer.observe(graph.current);
+    return ()=>observer.disconnect();
+  },[]);
   const x=(i:number)=>8+i*(W-16)/last;
+  const dense=(W-16)/last<12;
   const series:{key:'weight'|'fatPercent'|'kcal'|'weekMinutes'|'minutes'; color:string; y:number; h:number; target?:number; pad:number}[]=[
     {key:fat?'fatPercent':'weight',color:'body',y:4,h:29,target:fat?undefined:goals.weight,pad:fat?.25:.45},
     {key:'kcal',color:'intake',y:38,h:24,target:goals.kcal,pad:80},
@@ -47,9 +54,6 @@ function Trend({view,edit}:{view:View;edit:()=>void}){
     return estimate===null?'未记':'≈'+compact(estimate)+' '+unit+'（插值）';
   }
   return <section className="hd-trend"><header><h3>身体趋势</h3>
-    <button type="button" className="hd-key body" title="切换体重或体脂率" onClick={()=>setFat(!fat)}>{fat?'体脂率':'体重'}⌄</button>
-    <span className="hd-key intake">摄入</span><span className="hd-key activity" title={long?'近 7 天累计分钟数':'当日已记录的运动分钟数'}>运动</span>
-    <span className="hd-legend"><i/>实测 <i/>插值</span>
     <select className="hd-range" aria-label="身体趋势时间范围" title="自动从近 15 天随记录延长到近两个月"
       value={range} onChange={e=>{setRange(e.target.value);select(null);}}>
       <option value="auto">自动 · {automatic}天</option>
@@ -57,7 +61,12 @@ function Trend({view,edit}:{view:View;edit:()=>void}){
       <option value="full">近两月</option>
     </select>
     <button type="button" className="hd-entry" onClick={edit} title="称重、饮食、运动与目标">记录</button></header>
-    <div className="hd-graph" onPointerLeave={()=>select(null)}>
+    <div className="hd-series">
+      <button type="button" className="hd-key body" title="切换体重或体脂率" onClick={()=>setFat(!fat)}>{fat?'体脂率':'体重'}⌄</button>
+      <span className="hd-key intake">摄入</span><span className="hd-key activity" title={long?'近 7 天累计分钟数':'当日已记录的运动分钟数'}>运动</span>
+      <span className="hd-legend"><i/>实测 <i/>插值</span>
+    </div>
+    <div ref={graph} className={'hd-graph'+(series.some(s=>s.target!==undefined)?' has-goals':'')+(dense?' dense':'')} onPointerLeave={()=>select(null)}>
     <svg viewBox={'0 0 '+W+' 100'} preserveAspectRatio="none" aria-label={long?'近两月身体指标、摄入及七天累计运动时间':'近'+days.length+'天身体指标、摄入及每日运动时间'} role="img">
       {monthStarts.map(i=><line key={i} x1={x(i)} x2={x(i)} y1="0" y2="96" className="hd-guide"/>)}
       {series.map((s,j)=>{
@@ -78,7 +87,7 @@ function Trend({view,edit}:{view:View;edit:()=>void}){
       {selected!==null&&<line className="hd-cursor" x1={x(selected)} x2={x(selected)} y1="0" y2="100"/>}
     </svg>
     {series.filter(s=>s.target!==undefined).map(s=><small key={s.key} className="hd-goal" style={{top:(s.key==='weight'?17:52)+'%'}} title={'目标 '+compact(s.target!)+(s.key==='weight'?' kg':' 千卡')}>目标<br/>{compact(s.target!)} {s.key==='weight'?'kg':'千卡'}</small>)}
-    {days.map((d,i)=>d.activities.length>0&&<span key={d.day} className="hd-icon" style={{left:100*x(i)/W+'%'}}>{d.activities.some(t=>t.includes('羽毛球'))?'🏸':d.activities.some(t=>/力量|器械|哑铃/.test(t))?<Dumbbell/>:'●'}</span>)}
+    {days.map((d,i)=>d.activities.length>0&&<span key={d.day} className="hd-icon" style={{left:100*x(i)/W+'%'}}>{dense && selected!==i ? null : d.activities.some(t=>t.includes('羽毛球'))?'🏸':d.activities.some(t=>/力量|器械|哑铃/.test(t))?<Dumbbell/>:'●'}</span>)}
     <input className="hd-probe" type="range" aria-label="查看日期的健康记录" min="0" max={last} value={selected??last}
       onChange={e=>select(Number(e.target.value))} onFocus={()=>select(selected??last)} onBlur={()=>select(null)}
       onPointerMove={e=>{const b=e.currentTarget.getBoundingClientRect(); select(Math.max(0,Math.min(last,Math.round(((e.clientX-b.left)/b.width*W-8)/(W-16)*last))));}}/>
@@ -214,5 +223,5 @@ export default function HealthDiary(){
    window.addEventListener('focus',read);return()=>{live=false;clearTimeout(expiry);stop?.();window.removeEventListener('focus',read);};
  },[reload]);
  return <div className="health-diary">{error&&<p role="alert">{error} <button onClick={()=>refresh(n=>n+1)}>重试</button></p>}
- {view&&<><Trend view={view} edit={()=>setEdit(true)}/><Satiety key={view.days[60].day} days={view.days}/>{edit&&<Editor view={view} onClose={()=>setEdit(false)} onSaved={()=>refresh(n=>n+1)}/>}</>}</div>;
+ {view&&<><Satiety key={view.days[60].day} days={view.days}/><Trend view={view} edit={()=>setEdit(true)}/>{edit&&<Editor view={view} onClose={()=>setEdit(false)} onSaved={()=>refresh(n=>n+1)}/>}</>}</div>;
 }

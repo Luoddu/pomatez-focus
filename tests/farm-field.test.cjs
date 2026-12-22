@@ -49,3 +49,12 @@ test("basket keeps the cumulative count without the technical color caption", ()
   assert.match(html, /累计收获 139/);
   assert.doesNotMatch(html, /颗配色|farm-pile-detail/);
 });
+
+test("garden groups the season, the harvest total and the four milestone flags", () => {
+  const html=render({total:1170});
+  assert.match(html,/farm-heading[^>]*><h3>番茄农场<\/h3><span class="term-pill"/);
+  assert.match(html,/farm-caption.*farm-pile-text.*1170.*farm-week.*本周收获/);
+  assert.equal((html.match(/class="farm-pile-text"/g)||[]).length,1);
+  assert.equal((html.match(/class="ms-flag raised"/g)||[]).length,2);
+  assert.equal((html.match(/class="ms-flag"/g)||[]).length,2);
+});

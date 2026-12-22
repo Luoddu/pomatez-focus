@@ -284,7 +284,7 @@ const Sky = ({ now }: { now: number }) => {
   const t = day ? (h - 6) / 12.5 : ((h - 18.5 + 24) % 24) / 11.5;
   const altitude = Math.sin(Math.min(1, Math.max(0, t)) * Math.PI);
   const bodyLeft = 8 + t * 84;
-  const bodyTop = 10 + (1 - altitude) * 52;
+  const bodyTop = 19 + (1 - altitude) * 35;
   const sun = mixColor(
     "#f2994a",
     "#ffd45e",
@@ -348,8 +348,8 @@ const Sky = ({ now }: { now: number }) => {
           viewBox="0 0 720 60"
           preserveAspectRatio="xMidYMin meet"
         >
-          <Bird x={330} y={22} />
-          <Bird x={372} y={34} />
+          <Bird x={220} y={27} />
+          <Bird x={258} y={40} />
         </svg>
       )}
     </>
@@ -1032,9 +1032,6 @@ const Pile = ({
         />
       ))}
       <MilestoneFlag reached={milestone.reached} />
-      <text className="farm-pile-text" x="6" y="18" textAnchor="middle">
-        累计收获 {formatEffective(total)}
-      </text>
     </g>
   );
 };
@@ -1117,9 +1114,11 @@ export default function FarmField({
       : 0;
   return (
     <div className="card farm-field">
-      <HealthDiary />
+      <div className="farm-layout">
+      <section className="farm-garden" aria-label="番茄农场">
       <div className="farm-toolbar">
-      <div className="farm-caption">
+      <div className="farm-heading">
+        <h3>番茄农场</h3>
         <span
           className="term-pill"
           title={`${term.name} · 第 ${term.dayOfTerm} 天 · ${
@@ -1130,10 +1129,8 @@ export default function FarmField({
         >
           {term.emoji} {term.name} · 第 {term.dayOfTerm} 天
         </span>
-        {caption}
       </div>
       {capture}
-      <FarmProgress total={effectiveTotal} effective={effectiveTotal !== total}/>
       </div>
       {/* 分层场景：天空层随卡片高度舒展，地面层保持 720:150 比例锚底，
           窗口拉高时空白被天空有机吃掉而不拉伸变形 */}
@@ -1157,6 +1154,12 @@ export default function FarmField({
             <Geese south={geeseSouth} />
           </svg>
         )}
+        {/* 远景随天空高度延展，近处的番茄、果筐和稻草人始终等比。 */}
+        <svg className="farm-hills" viewBox="0 0 720 100" preserveAspectRatio="none" aria-hidden="true">
+          <path d="M0 28 Q90 6 198 41 T410 42 T630 27 Q684 34 720 24 V100 H0Z" fill="#d4e4ea"/>
+          <path d="M0 50 Q105 67 234 41 T490 50 Q597 70 720 32 V100 H0Z" fill={season==='winter'?'#e8f0f3':'#d7e7d2'}/>
+          <path d="M0 68 Q104 51 234 70 T498 64 T720 68 V100 H0Z" fill={season==='winter'?'#f6fafb':'#edf3df'}/>
+        </svg>
         {/* 内联原创 SVG 素材：渲染进程 CSP 禁网且规避外部素材许可证风险 */}
         <svg
           className="farm-land"
@@ -1354,6 +1357,16 @@ export default function FarmField({
           <TermOverlayLayer overlay={overlay} />
           <Pile total={effectiveTotal} toneAt={pileTone} />
         </svg>
+      </div>
+      <div className="farm-caption">
+        <FarmProgress total={effectiveTotal} effective={effectiveTotal !== total}/>
+        <div className="farm-week">
+          <span>本周收获 <strong>{formatEffective(week)}</strong> 个</span>
+          <span>{harvest.plants ? harvest.stage + ' · 田里 ' + harvest.plants + ' 株' : '本周尚未播种'}</span>
+        </div>
+      </div>
+      </section>
+      <HealthDiary />
       </div>
       <FarmCompanion
         anchor={scarecrow}

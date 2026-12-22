@@ -14,22 +14,11 @@ export default function FarmProgress({ total, effective = false }: { total: numb
       title={`累计 ${formatEffective(total)} 个${effective ? "有效番茄" : "番茄"} · 每25个番茄一面小旗`}
       aria-label={`累计${formatEffective(total)}个${effective ? "有效番茄" : "番茄"}，每25个番茄一面小旗`}
     >
+      <span className="farm-pile-text">累计收获 <strong className="stb-current">{formatEffective(total)}</strong>{effective && <small> 有效番茄</small>}</span>
       <span className="stb-from">{reached}</span>
       <div className="stb-main">
         <div className="stb-track" aria-hidden="true">
           <i style={{ width: `${progress}%` }} />
-          <span
-            className={`stb-current${
-              progress < 5
-                ? " at-start"
-                : progress > 95
-                ? " at-end"
-                : ""
-            }`}
-            style={{ left: `${progress}%` }}
-          >
-            {effective ? "有效 " : ""}{formatEffective(total)}
-          </span>
           {[25, 50, 75, 100].map((offset) => (
             <span
               key={offset}

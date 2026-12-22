@@ -91,13 +91,14 @@ app.whenReady().then(async()=>{try{
   })()`),{sameLine:true,keyboardVisible:true,squareRemoved:true});
   const toolbarLayout=()=>js(`(()=>{
     const rect=selector=>document.querySelector(selector).getBoundingClientRect();
-    const caption=rect('.farm-caption'), actions=rect('.farm-toolbar .home-notes-heading'), ruler=rect('.farm-total-progress');
-    return {between:caption.right<=actions.left+1 && actions.right<=ruler.left+1,
-      aligned:Math.abs(actions.top+actions.height/2-ruler.top-ruler.height/2)<3,
-      fits:actions.left>=0 && actions.right<=innerWidth,
+    const heading=rect('.farm-heading'), actions=rect('.farm-toolbar .home-notes-heading'), ruler=rect('.farm-total-progress');
+    const scene=rect('.farm-scene'), garden=rect('.farm-garden');
+    return {grouped:heading.right<=actions.left+1 && actions.bottom<=scene.top+1 && scene.bottom<=ruler.top+1,
+      aligned:Math.abs(actions.top+actions.height/2-heading.top-heading.height/2)<3,
+      fits:actions.left>=garden.left && actions.right<=garden.right+1 && actions.right<=innerWidth,
       first:document.querySelector('.left-col').firstElementChild.classList.contains('quadrants')};
   })()`);
-  assert.deepEqual(await toolbarLayout(),{between:true,aligned:true,fits:true,first:true});
+  assert.deepEqual(await toolbarLayout(),{grouped:true,aligned:true,fits:true,first:true});
   await click('从飞书选入');await until(()=>js("document.querySelectorAll('.home-note-picker label').length===2"));
   await js("document.querySelector('.home-note-picker label input').click()");await click('加入四象限 (1)');
   assert.equal(await note('Old errand'),true);assert.equal(await note('Already finished'),false);
@@ -149,6 +150,6 @@ app.whenReady().then(async()=>{try{
   win.setSize(900,1100);await delay(100);fs.writeFileSync(path.join(__dirname,'../artifacts/p176-quadrant-notes.png'),(await win.webContents.capturePage()).toPNG());
   assert.equal((await toolbarLayout()).fits,true);
   assert.equal(await js("document.querySelector('.home-notes-panel').getBoundingClientRect().height"),0);
-  const result={passed:22,checks:['actions between summary and ruler without extra row','timing capture stays compact; original quadrant add remains','transparent 1px small button opens focused input; close retains draft; save collapses','IME composition does not submit','capture preserves paused active and zero records','storage failure retains input','cross-day reload keeps stable intent and active; entry defaults collapsed','deferred task does not block saved focus sync','explicit title/count/quadrant/project classification schedules untouched item today','network retry reuses original identity and renders two slots','old tasks selected by ID without dates filter','cache and new organized note survive offline reload','manual completion only updates selected original task','homepage note and deferred whole-task completion','failed completion retried with same task ID','finish intent survives a create request in flight','one quadrant row for both captured and planned identity','fully harvested task remains until manually finished','no current plan: retained row survives with append action','175 selection picks up original quadrant and appends to original ID','unorganized draft never displayed as a quadrant task','failed completion restores real selectable tomato slot'],hidden:!win.isVisible(),muted:win.webContents.isAudioMuted(),liveCloudWrites:0};
+  const result={passed:22,checks:['actions align with season and title above the farm, flags below','timing capture stays compact; original quadrant add remains','transparent 1px small button opens focused input; close retains draft; save collapses','IME composition does not submit','capture preserves paused active and zero records','storage failure retains input','cross-day reload keeps stable intent and active; entry defaults collapsed','deferred task does not block saved focus sync','explicit title/count/quadrant/project classification schedules untouched item today','network retry reuses original identity and renders two slots','old tasks selected by ID without dates filter','cache and new organized note survive offline reload','manual completion only updates selected original task','homepage note and deferred whole-task completion','failed completion retried with same task ID','finish intent survives a create request in flight','one quadrant row for both captured and planned identity','fully harvested task remains until manually finished','no current plan: retained row survives with append action','175 selection picks up original quadrant and appends to original ID','unorganized draft never displayed as a quadrant task','failed completion restores real selectable tomato slot'],hidden:!win.isVisible(),muted:win.webContents.isAudioMuted(),liveCloudWrites:0};
   assert.ok(result.hidden&&result.muted);fs.writeFileSync(path.join(__dirname,`../artifacts/${evidencePrefix}-capture-desktop.json`),JSON.stringify(result,null,2));console.log(JSON.stringify(result,null,2));clearTimeout(timeout);app.exit(0);
 }catch(e){console.error(e.stack);clearTimeout(timeout);app.exit(1)}});

@@ -92,6 +92,11 @@ app.whenReady().then(async()=>{try{
  assert.equal(state.days[60].kcal,1558);
  // Populate the previous fortnight only in the disposable fixture.
  if(process.env.FARM_TEST_SCREENSHOT){
+   const sample=(id,count,startedAt)=>({id,task:{id,title:'模拟专注',source:'local',projectType:'research'},startedAt,endedAt:startedAt+count*1500000,
+     plannedSeconds:1500,elapsedSeconds:count*1500,acceptedSeconds:count*1500,completedCount:count,status:'saved',sync:'local'});
+   const records=[sample('garden-week',39,Date.now()-60000),sample('garden-past',1131,Date.parse(past(50)))];
+   // Seed after the outgoing test window has persisted its previous timer.
+   await js("window.addEventListener('beforeunload',()=>localStorage.setItem('pomatez-focus-v1',"+JSON.stringify(JSON.stringify({active:null,records}))+"),{once:true})");
    const marks=[7,5,4.5,8,7,7,6.8,7,10,7,7.5,7,9.4,7];
    for(let i=1;i<=14;i++){
      const entries=[];
@@ -113,25 +118,50 @@ app.whenReady().then(async()=>{try{
  await until("document.querySelector('#sat-score').value==='12'");
  assert.equal(await js("document.querySelector('.hd-probe').max"),'31');
  assert.deepEqual(await dots(),['sat-green','sat-warning','sat-green']);
- for(const [w,h] of [[1460,900],[860,760]]){
+ if(process.env.FARM_TEST_SCREENSHOT){
+   await until("document.querySelector('.farm-pile-text .stb-current')?.textContent==='1170'");
+   await js("document.querySelectorAll('.sat-meals button')[2].click()");
+ }
+ for(const [w,h] of [[1460,900],[1100,820],[860,760]]){
    win.setSize(w,h);
    await until(w<=900?"window.innerWidth<=900":"window.innerWidth>900");
-   await wait(250);
+   await wait(750);
    // In the narrow single-column layout the action bar sticks to the bottom.
    // Check first-screen access, then scroll the farm into view before testing its entire geometry.
    assert.ok(await js("document.querySelector('.hd-satiety').getBoundingClientRect().bottom<=document.querySelector('.action-bar').getBoundingClientRect().top+1"));
    if(w<=900){await js("document.querySelector('.farm-field').scrollIntoView({block:'center',behavior:'instant'})");await wait(200);}
    assert.ok(await js("document.querySelectorAll('.hd-goal')[0].getBoundingClientRect().bottom<document.querySelectorAll('.hd-goal')[1].getBoundingClientRect().top"));
-   const rects=await js("['.health-diary','.farm-field','.farm-scene','.action-bar'].map(s=>{const r=document.querySelector(s).getBoundingClientRect();return [r.top,r.bottom,r.height]})");
+   const rects=await js("['.farm-garden','.hd-satiety','.hd-trend','.farm-field','.farm-scene','.action-bar','.farm-caption'].map(s=>{const r=document.querySelector(s).getBoundingClientRect();return [r.left,r.top,r.right,r.bottom]})");
+   const [garden,meal,trend,field,scene,bar,caption]=rects;
    console.log('layout',w,h,JSON.stringify(rects));
-   assert.ok(await js("['.sat-days','.sat-row','.hd-satiety header','.hd-trend header'].every(s=>{const el=document.querySelector(s);return el.scrollWidth<=el.clientWidth+1})"));
+   assert.ok(garden[2]<=meal[0] && garden[2]<=trend[0] && meal[3]<trend[1]);
+   assert.ok(scene[3]<=caption[1]+1 && caption[3]<=field[3]+1 && trend[3]<=field[3]+1 && field[3]<=bar[1]+1);
+   assert.ok(await js("['.farm-toolbar','.farm-caption','.sat-days','.sat-row','.hd-satiety header','.hd-trend header','.hd-series'].every(s=>{const el=document.querySelector(s);return el.scrollWidth<=el.clientWidth+1})"));
+   assert.equal(await js("document.querySelectorAll('.farm-caption .ms-flag').length"),4);
+   if(process.env.FARM_TEST_SCREENSHOT){
+     // Hidden windows throttle animation frames. Capture the settled progress, not an intermediate frame.
+     await js("document.querySelector('.farm-caption .stb-track i').getAnimations().forEach(a=>a.finish())");
+     await until("(()=>{const track=document.querySelector('.farm-caption .stb-track');return Math.abs(track.firstChild.getBoundingClientRect().width/track.getBoundingClientRect().width-.7)<.005})()");
+     assert.equal(await js("document.querySelectorAll('.farm-caption .ms-flag.raised').length"),2);
+   }
+   assert.ok(await js("document.querySelector('.farm-scarecrow').getBoundingClientRect().width>0 && document.querySelector('.hd-legend').getBoundingClientRect().width>0"));
    if(process.env.FARM_TEST_SCREENSHOT)fs.writeFileSync(path.resolve('artifacts','health-'+w+'.png'),(await win.webContents.capturePage()).toPNG());
    if(process.env.FARM_TEST_SCREENSHOT&&w===1460){
      const box=await js("(()=>{const r=document.querySelector('.farm-field').getBoundingClientRect(),b=document.querySelector('.action-bar').getBoundingClientRect();return {x:Math.floor(r.x)-5,y:Math.floor(r.y)-5,width:Math.ceil(r.width)+10,height:Math.ceil(b.bottom-r.y)+10}})()");
-     fs.writeFileSync(path.resolve('artifacts','farm-188.png'),(await win.webContents.capturePage(box)).resize({width:1100}).toPNG());
+     fs.writeFileSync(path.resolve('artifacts','farm-189.png'),(await win.webContents.capturePage(box)).resize({width:1100}).toPNG());
    }
-   assert.ok(rects[0][1]<=rects[2][0]+1 && rects[2][1]<=rects[1][1]+1 && rects[1][1]<=rects[3][0]+1,JSON.stringify(rects));
  }
+ // Between the full-width and portrait breakpoints allow the garden to stack.
+ win.setSize(980,720);
+ await wait(500);
+ const fallback=await js(`(()=>{
+   const box=s=>document.querySelector(s).getBoundingClientRect();
+   const garden=box('.farm-garden'),meal=box('.hd-satiety'),trend=box('.hd-trend'),button=box('.btn-begin');
+   return {clear:garden.right<=meal.left||garden.bottom<=meal.top,order:meal.bottom<trend.top,
+     reachable:button.bottom<=innerHeight+1&&button.top>=0,buttonBottom:button.bottom,height:innerHeight};
+ })()`);
+ console.log('fallback',fallback);
+ assert.ok(fallback.clear&&fallback.order&&fallback.reachable);
  await js("document.querySelector('.btn-begin').click()");
  await until("document.querySelector('.ct-name')?.textContent==='整理科研上下文'");
  const task=await js("JSON.parse(localStorage.getItem('pomatez-focus-v1')).active.task");
