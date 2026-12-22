@@ -52,6 +52,7 @@ export default function SettingsPanel({
   onSubmit,
   onSetup,
   onRetrySync,
+  onReconcile,
   onLocalTitle,
   onAddLocal,
   onToggleSettings,
@@ -75,6 +76,7 @@ export default function SettingsPanel({
   onSubmit: () => void;
   onSetup: () => void;
   onRetrySync: () => void;
+  onReconcile: () => void;
   onLocalTitle: (title: string) => void;
   onAddLocal: () => void;
   onToggleSettings: () => void;
@@ -103,6 +105,8 @@ export default function SettingsPanel({
           <div className="sync-row">
             <span className="sync-text">待同步 {pendingCount} 条</span>
             <div className="spacer" />
+            <button type="button" className="btn-small outline" disabled={busy || !connected}
+              title="重新读取全部历史并核对旧记录的项目分类" onClick={onReconcile}>完整对账</button>
             <button
               className="btn-small outline"
               disabled={busy || !connected || !pendingCount}
@@ -156,7 +160,7 @@ export default function SettingsPanel({
         <div className="card settings-card s-about">
           <h3>关于</h3>
           <div className="about-line">
-            版本 <span className="ver">{process.env.REACT_APP_MAC_VERSION || "0.1.0-preview.141"}</span>
+            版本 <span className="ver">{process.env.REACT_APP_MAC_VERSION || "0.1.0-preview.187"}</span>
             <br />
             基于开源项目 pomatez 二次开发（MIT License，© roldanjr
             及贡献者）

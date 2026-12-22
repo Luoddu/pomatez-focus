@@ -1,6 +1,28 @@
 import test from "node:test";
 import assert from "node:assert/strict";
-import { mergeCloudRecords } from "../app/renderer/src/focus/cloud.ts";
+import { mergeCloudRecords, historyChanges } from "../app/renderer/src/focus/cloud.ts";
+import history from "../app/electron/build/focus/history.js";
+import {randomUUID} from "node:crypto";
+test("inventory deletion preserves local history, a revision moved to another row wins, in-flight local work survives a stale pull",()=>{
+ const old={...r('moving'),syncedPlanId:'A'}, gone={...r('gone'),syncedPlanId:'D'};
+ const pending={...r('writing'),sync:'pending',cloudSynced:false};
+ const during={...r('late'),syncedPlanId:'E'}, before=new Map([old,gone,pending,during].map(r=>[r.id,r]));
+ const moved={...old,revision:1,syncedPlanId:'B',task:{...old.task,planId:'B'},previousTasks:[old.task]};
+ const {incoming,missing}=historyChanges(before,[old,gone,pending,{...during}],'base',{
+   records:[moved,{...pending,sync:'synced'},during],planIds:['B']});
+ assert.deepEqual(incoming,[moved]);assert.deepEqual([...missing],['gone']);
+ assert.equal(mergeCloudRecords([old,gone,pending],incoming,'base').find(r=>r.id==='moving').syncedPlanId,'B');
+});
+test("farm archive readback preserves local carry on source and consuming sessions",()=>{
+ const now=Date.now(),record={...r(randomUUID()),startedAt:now-3600000,endedAt:now,elapsedSeconds:3540,acceptedSeconds:3540,completedCount:2,carryOutSeconds:540};
+ record.task={...record.task,carryFrom:randomUUID(),carryInSeconds:60};
+ for (const revision of [0,1]) {
+   const incoming={...history.historyRecord({...record,revision},'base'),cloudSynced:true};
+   assert.equal(incoming.carryOutSeconds,undefined);assert.equal(incoming.task.carryFrom,undefined);
+   const [merged]=mergeCloudRecords([record],[incoming],'base');
+   assert.equal(merged.carryOutSeconds,540);assert.equal(merged.task.carryFrom,record.task.carryFrom);assert.equal(merged.task.carryInSeconds,60);
+ }
+});
 test("explicit correction revision wins, stale reply cannot revert it, equal-version conflicts still fail", () => {
   const old = r("revision"),
     updated = { ...r("revision", 1), revision: 1, acceptedSeconds: 60 };

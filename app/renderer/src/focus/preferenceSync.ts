@@ -40,19 +40,19 @@ export class PreferenceSync {
     for (const key of Object.keys(this.cache.baseline) as PreferenceKey[]) {
       const b=this.cache.baseline[key]!;
       if(!PREFERENCE_KEYS.includes(key) || !shape(b,["ids","value"]) || !list(b.ids))throw Error("偏好同步缓存损坏");
-      validPreferenceValue(key,b.value);
+      b.value = validPreferenceValue(key,b.value);
     }
     for(const key of Object.keys(this.cache.pending) as PreferenceKey[]){
       const e=this.cache.pending[key]!;
       if(!PREFERENCE_KEYS.includes(key) || !shape(e,["version","id","key","parents","value","at"]) || e.key!==key || e.version!==1 || !uuid(e.id) || !list(e.parents) || !Number.isSafeInteger(e.at) || e.at<0 || e.at>8640000000000000)throw Error("偏好待同步缓存损坏");
-      validPreferenceValue(key,e.value);
+      e.value = validPreferenceValue(key,e.value);
     }
     if(this.cache.adoptions!==undefined){
       if(!obj(this.cache.adoptions))throw Error("偏好待应用缓存损坏");
       for(const key of Object.keys(this.cache.adoptions) as PreferenceKey[]){
         const a=this.cache.adoptions[key]!;
         if(!PREFERENCE_KEYS.includes(key) || !shape(a,["id","expected"]) || !uuid(a.id) || this.cache.pending[key]?.id!==a.id)throw Error("偏好待应用缓存损坏");
-        validPreferenceValue(key,a.expected);
+        a.expected = validPreferenceValue(key,a.expected);
       }
     }
     const marker="pomatez-focus-preference-current-scope-v1";

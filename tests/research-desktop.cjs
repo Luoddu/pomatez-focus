@@ -51,6 +51,7 @@ const records = Array.from({ length: 8 }, (_, i) => ({
   startedAt: monday - (7 - i) * 7 * day,
   endedAt: monday - (7 - i) * 7 * day + (i + 1) * 1500000,
 }));
+records.push({...records[7],id:"synthetic-nonresearch",task:tasks[0],completedCount:10});
 FocusService.prototype.status = () => ({ configured: true, sourceKey });
 FocusService.prototype.today = async () => tasks;
 FocusService.prototype.history = async () => ({
@@ -140,7 +141,15 @@ app.whenReady().then(async () => {
       ),
       1
     );
-    await click("设置科研周目标");
+    const mixedCell = ".hm-cell[data-tone=mixed]";
+    const totalBackground=await js(`getComputedStyle(document.querySelector('${mixedCell}')).backgroundImage`);
+    assert.ok(totalBackground.startsWith("linear-gradient("));
+    await click("查看科研番茄月历");
+    assert.equal(await js("document.querySelector('.research-goal').getAttribute('aria-pressed')"),"true");
+    assert.equal(await js("!!document.querySelector('.research-weekgoal .weekgoal-pop')"),false);
+    assert.equal(await js(`document.querySelector('${mixedCell}')`),null);
+    const editResearchGoal=()=>js("document.querySelector('.research-goal').dispatchEvent(new KeyboardEvent('keydown',{key:'ArrowDown',bubbles:true}))");
+    await editResearchGoal();
     await js(
       `(()=>{const i=document.querySelector('[aria-label="科研本周目标数"]');Object.getOwnPropertyDescriptor(HTMLInputElement.prototype,'value').set.call(i,'3');i.dispatchEvent(new Event('input',{bubbles:true}))})()`
     );
@@ -151,6 +160,10 @@ app.whenReady().then(async () => {
       "document.querySelector('.research-goal').classList.contains('met')"
     );
     await reload();
+    assert.equal(await js("document.querySelector('.research-goal').getAttribute('aria-pressed')"),"true");
+    await click("查看全部番茄月历");
+    assert.equal(await js(`getComputedStyle(document.querySelector('${mixedCell}')).backgroundImage`),totalBackground);
+    assert.equal(await js("document.querySelector('.research-goal').getAttribute('aria-pressed')"),"false");
     assert.match(
       await js("document.querySelector('.research-goal').textContent"),
       /3\/3/
@@ -169,13 +182,32 @@ app.whenReady().then(async () => {
     );
     assert.equal(await js("document.querySelector('.research-harvest, .research-task-badge') === null"), true);
     assert.equal(await js("(()=>{const c=getComputedStyle(document.querySelector('.is-research'));return c.borderLeftWidth==='0px'&&c.backgroundImage.includes('linear-gradient')})()"), true);
+    const total = '.weekgoal:not(.research-weekgoal)';
+    const point = (selector, edge) => js(`(()=>{
+      const el=document.querySelector(${JSON.stringify(selector)});const b=el.getBoundingClientRect();
+      return {x:Math.round(b.x+b.width/2),y:Math.round(${edge==='gap'?'b.bottom+3':'b.y+b.height/2'})};
+    })()`);
+    const move = async p => {win.webContents.sendInputEvent({type:'mouseMove',...p});await wait(80);};
+    const chip = total+' .weekgoal-chip', input = total+' input';
+    await js(`document.querySelector('${chip}').scrollIntoView({block:'center'})`);
+    await move({x:2,y:2}); await move(await point(chip));
+    await until(`!!document.querySelector('${input}')`);
+    await move(await point(chip,'gap')); await wait(450);
+    assert.ok(await js(`!!document.querySelector('${input}')`),'slow crossing of chip/popover gap');
+    await move(await point(input));
+    await js(`(()=>{const i=document.querySelector('${input}');i.focus();Object.getOwnPropertyDescriptor(HTMLInputElement.prototype,'value').set.call(i,'61');i.dispatchEvent(new Event('input',{bubbles:true}));})()`);
+    await move({x:2,y:2});await wait(450);await move(await point(input));
+    assert.equal(await js(`document.querySelector('${input}').value`),'61');
+    await js(`document.querySelector('${total} .weekgoal-pop button').click()`);
+    assert.equal(await js(`document.querySelector('${total} .wg-goal').textContent`),'61');
+    assert.equal(await js(`!!document.querySelector('${input}')`),false);
     for (const size of [
       [760, 650],
       [1080, 1840],
     ]) {
       win.setContentSize(...size);
       await wait(200);
-      await click("设置科研周目标");
+      await editResearchGoal();
       await until(
         "!!document.querySelector('.research-weekgoal .weekgoal-pop')"
       );

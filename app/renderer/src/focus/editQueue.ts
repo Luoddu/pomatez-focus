@@ -16,6 +16,8 @@ export type QuickTask = {
   projectType?: ProjectType;
   // Captured during focus; explicit classification releases this original intent.
   capture?: true;
+  keepOnHome?: true;
+  finishOnBind?: true;
   // Additional slot for an existing task; stable across retries/restarts.
   append?: {
     taskId: string;
@@ -155,10 +157,10 @@ export class EditQueue {
     }
     return false;
   }
-  retry(sourceKey: string) {
+  retry(sourceKey: string, matches: (message: string | undefined, item: OutboxItem) => boolean = () => true) {
     this.save(
       this.entries.map((e) =>
-        e.sourceKey === sourceKey
+        e.sourceKey === sourceKey && e.state === "failed" && matches(e.error, e)
           ? { ...e, state: "pending", error: undefined }
           : e
       )
@@ -185,7 +187,7 @@ export class EditQueue {
     this.entries = next;
     this.listeners.forEach(fn => fn());
   }
-  releaseCapture(before: QuickTask, title: string, quadrant: FocusQuadrant, count: number, project?: {id:string;projectType?:ProjectType}, sessions: FocusSession[] = [], today = new Date().setHours(0,0,0,0)) {
+  releaseCapture(before: QuickTask, title: string, quadrant: FocusQuadrant, count: number, project?: {id:string;projectType?:ProjectType}, sessions: FocusSession[] = [], today = new Date().setHours(0,0,0,0), finishOnBind = false) {
     const item=this.entries.find(e=>e.id===before.id&&e.sourceKey===before.sourceKey&&isCapturedTask(e));
     if(!item||item.taskRows||JSON.stringify(item.payload)!==JSON.stringify(before))throw Error("这条事项已改变，请重新打开整理");
     if(!title.trim()||title.trim().length>200||!Number.isInteger(count)||count<1||count>50||!["iu","inu","uni","unu"].includes(quadrant))throw Error("请检查事项名称、象限和番茄数");
@@ -193,8 +195,15 @@ export class EditQueue {
     if(count<Math.max(0,...used.map(r=>r.task.quickTask!.sequence)))throw Error("番茄数不能少于已经开始的番茄序号");
     // Untouched captures become actionable today; previously used slots retain their accounting day.
     const payload:QuickTask={...before,day:used.length?before.day:today,title:title.trim(),quadrant,count,projectId:project?.id,projectType:project?.projectType};
+    payload.keepOnHome=true;
+    if(finishOnBind) payload.finishOnBind=true;
     delete payload.capture;
     this.save(this.entries.map(e=>e.id===item.id?{...e,payload,state:"pending",error:undefined}:e));
+  }
+  finishHomeCapture(id:string,scope:string) {
+    const item=this.entries.find(e=>e.id===id && e.kind==="task" && e.sourceKey===scope);
+    if(!item || !(item.payload as QuickTask).keepOnHome) throw Error("任务已更新，请在首页重新勾选");
+    this.save(this.entries.map(e=>e===item?{...e,state:"pending",error:undefined,payload:{...item.payload as QuickTask,finishOnBind:true}}:e));
   }
   resolveTask(
     id: string,

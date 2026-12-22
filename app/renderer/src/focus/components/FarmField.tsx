@@ -1,6 +1,7 @@
 import React, { useEffect, useRef, useState } from "react";
 import type { FocusSession } from "../session";
 import FarmCompanion from "./FarmCompanion";
+import HealthDiary from "./HealthDiary";
 import FarmProgress from "./FarmProgress";
 import { effectiveRecords, formatEffective, TomatoWeights } from "../weights";
 import { holidayDay } from "../wellbeing.js";
@@ -1039,6 +1040,7 @@ const Pile = ({
 };
 
 export default function FarmField({
+  capture,
   total,
   effectiveTotal = total,
   week,
@@ -1060,6 +1062,7 @@ export default function FarmField({
   weights?: TomatoWeights;
   journalSource?: string;
   journalConnected?: boolean;
+  capture?: React.ReactNode;
 }) {
   // 天空实时性：无 ?farmNow mock 时每 60s（及窗口重新聚焦/恢复可见时）
   // 重算一次北京时间，只触发本卡片子树更新；mock 模式冻结时刻不起定时器
@@ -1114,6 +1117,7 @@ export default function FarmField({
       : 0;
   return (
     <div className="card farm-field">
+      <HealthDiary />
       <div className="farm-toolbar">
       <div className="farm-caption">
         <span
@@ -1128,6 +1132,7 @@ export default function FarmField({
         </span>
         {caption}
       </div>
+      {capture}
       <FarmProgress total={effectiveTotal} effective={effectiveTotal !== total}/>
       </div>
       {/* 分层场景：天空层随卡片高度舒展，地面层保持 720:150 比例锚底，

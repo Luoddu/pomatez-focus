@@ -38,3 +38,18 @@ must never be described as a successful save.
 Validated against Hermes commit `d337b736aa1e8ebecfab043842d13e4a2d2f48a3` native
 plugin registration and `gateway.session_context` API. Real WeChat delivery is a
 separate operator acceptance step; synthetic test messages are never personal data.
+
+From farm preview.185, plugin 1.2 also registers `pomatez_health_record`,
+`pomatez_health_read` and `pomatez_health_fill_meal` in the same verified owner DM.
+The existing pinned journey-client handles health requests. From a running
+same-user farm, supply JSON on stdin to `node journey-client.cjs`, for example
+`{"protocol":1,"scope":"health","op":"record","requestId":"00000000-0000-4000-8000-000000000001","entry":{"kind":"meal","at":"2026-01-02T12:15:00+08:00","name":"示例午餐"}}`.
+Generate a fresh UUID for each distinct event and retain it for retries. Read
+with op `read` and optional `day` (YYYY-MM-DD). The reply includes the day's
+entries and IDs and a 61-day series. To fill missing nutrients, use op
+`fill_meal`, the meal's `recordId`, a new request UUID and `nutrients` with
+`carbs`, `protein`, `fat` in grams or `kcal`. Original photos stay with the
+message source. Store the reported foods/amounts in the meal name; unknown
+quantities may be omitted. The user configures goals. No default quota or
+weekly outbound schedule is created. An update to the desktop application
+alone does not reload the operator's Hermes plugin.

@@ -1,8 +1,8 @@
 import {test} from 'node:test';
 import assert from 'node:assert/strict';
 import {sleepMinute,sleepClock,clockMinute,sleepPlot,sleepSegments,sleepHomeRows,sleepGoalMarker} from '../app/renderer/src/focus/sleepChart.js';
-test('goal markers preserve exact 20/50 minute boundaries and missing values',()=>{
- assert.deepEqual([-60,0,20,20.001,50,50.001].map(d=>sleepGoalMarker(480+d,480)),['check','check','check','late','late','very-late']);
+test('goal markers preserve exact 30/60 minute boundaries and missing values',()=>{
+ assert.deepEqual([-60,0,30,30.001,60,60.001].map(d=>sleepGoalMarker(480+d,480)),['check','check','check','late','late','very-late']);
  for(const value of [null,undefined,NaN])assert.equal(sleepGoalMarker(value,480),null);
  assert.equal(sleepGoalMarker(480,null),null);
  const actual=sleepMinute('2026-11-16','2026-11-16T00:20:00+08:00');
@@ -11,11 +11,11 @@ test('goal markers preserve exact 20/50 minute boundaries and missing values',()
 });
 test('home window keeps today second-last and advances on Beijing midnight',()=>{
  const before=sleepHomeRows([],null,Date.parse('2026-11-15T23:59:59+08:00'));
- assert.deepEqual(before.map(r=>r.day),['2026-11-10','2026-11-11','2026-11-12','2026-11-13','2026-11-14','2026-11-15','2026-11-16']);
+ assert.deepEqual(before.map(r=>r.day),['2026-11-07','2026-11-08','2026-11-09','2026-11-10','2026-11-11','2026-11-12','2026-11-13','2026-11-14','2026-11-15','2026-11-16']);
  const next={day:'2026-11-16',bedtimeAt:'2026-11-15T23:30:00+08:00',wakeAt:null};
  const after=sleepHomeRows(before,next,Date.parse('2026-11-16T00:00:00+08:00'));
- assert.equal(after[5].day,'2026-11-16');assert.equal(after[5].bedtimeAt,next.bedtimeAt);assert.equal(after[6].day,'2026-11-17');assert.equal(after[6].bedtimeAt,null);
- assert.equal(before[5].day,'2026-11-15');
+ assert.equal(after[8].day,'2026-11-16');assert.equal(after[8].bedtimeAt,next.bedtimeAt);assert.equal(after[9].day,'2026-11-17');assert.equal(after[9].bedtimeAt,null);
+ assert.equal(before[8].day,'2026-11-15');
 });
 test('cross-midnight clocks share wake-day axis and mean midnight correctly',()=>{
  const a=sleepMinute('2026-11-16','2026-11-15T23:30:00+08:00'),b=sleepMinute('2026-11-16','2026-11-16T00:30:00+08:00');

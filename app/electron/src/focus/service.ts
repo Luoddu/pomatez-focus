@@ -4,6 +4,7 @@ import path from "path";
 import https from "https";
 import { createHash } from "crypto";
 import { PrefsRepository } from "./preferences";
+import { diskHistoryCheckpoint } from "./historyCheckpoint";
 import { FeishuRequestError, FeishuTransportError, recoverDataReady } from "./feishuErrors";
 import {
   Feishu,
@@ -15,11 +16,12 @@ import {
 
 export const request: Request = (method, route, body, token) =>
   new Promise((resolve, reject) => {
+    const operation = method==="POST" && /\/records\/batch_get$/.test(route) ? "GET" : method;
     let settled = false;
     const fail = (error: unknown) => {
       if (settled) return;
       settled = true;
-      reject(error instanceof FeishuRequestError ? error : new FeishuTransportError(error, method, route));
+      reject(error instanceof FeishuRequestError ? error : new FeishuTransportError(error, operation, route));
     };
     const payload = body ? JSON.stringify(body) : undefined;
     const req = https.request(
@@ -59,7 +61,7 @@ export const request: Request = (method, route, body, token) =>
             const result = JSON.parse(text);
             if (res.statusCode !== 200 || result.code !== 0) {
               fail(
-                new FeishuRequestError(Number(result.code), res.statusCode, method)
+                new FeishuRequestError(Number(result.code), res.statusCode, operation)
               );
               return;
             }
@@ -133,6 +135,7 @@ export class FocusService {
   today() {
     return this.connected().today();
   }
+  homeTaskCatalog() { return this.connected().homeTaskCatalog(); }
   projects() {
     return this.connected().projects();
   }
@@ -255,8 +258,16 @@ export class FocusService {
       fs.writeFileSync(target, data, { flag: "wx", mode: 0o600 });
     return { backedUp: true };
   }
-  history() {
-    return this.connected().history();
+  private historyReads = new WeakMap<Feishu,Promise<any>>();
+  history(force=false) {
+    const client=this.connected(), running=this.historyReads.get(client);
+    if(running) return running;
+    this.cryptoReady();
+    const file=path.join(app.getPath("userData"),"history-index-"+connectionKey(client.config)+".enc");
+    const cache=diskHistoryCheckpoint(file,s=>safeStorage.encryptString(s),b=>safeStorage.decryptString(b));
+    const read=client.history(cache,force).finally(()=>this.historyReads.delete(client));
+    this.historyReads.set(client,read);
+    return read;
   }
   journal() {
     return this.connected().journal();

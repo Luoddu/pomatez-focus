@@ -28,7 +28,8 @@ const exact = (value: any, keys: string[]) => {
 const integer = (v: any, min: number, max: number) => Number.isInteger(v) && v >= min && v <= max;
 export function validPreferenceValue(key: PreferenceKey, value: any): any {
   if (key === "weights") {
-    exact(value, Object.keys(DEFAULT_WEIGHTS));
+    const keys = Object.keys(DEFAULT_WEIGHTS);
+    exact(value, value && Object.prototype.hasOwnProperty.call(value,"mood") ? keys : keys.filter(k=>k!=="mood"));
     return validateWeights(value);
   }
   if (key === "weekGoals" || key === "researchGoals") {

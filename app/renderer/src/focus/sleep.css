@@ -1,18 +1,21 @@
 /* Daylight sleep diary: timestamps, never invented sleep-stage measurements. */
-.rhythm-dashboard { display:grid; grid-template-columns:minmax(0,2fr) minmax(0,3fr); gap:12px; align-items:stretch; min-width:0; }
+.rhythm-dashboard { --rhythm-preview-height:128px; display:grid; grid-template-columns:minmax(112px,1fr) minmax(0,2fr); gap:12px; align-items:stretch; min-width:0; }
 .rhythm-dashboard > .side-section { min-width:0; }
 .rhythm-dashboard .side-title { gap:6px; flex-wrap:wrap; min-height:28px; }
 .rhythm-dashboard .side-title > span { white-space:nowrap; }
 .sleep-goal-link { font-size:11px; }
-.sleep-preview-period { color:#8a94a3; font-size:10px; }
-.sleep-preview { height:176px; box-sizing:border-box; overflow:hidden; }
-.sleep-preview .sleep-chart { height:132px; }
+.sleep-section .side-title > .sleep-legend { margin-left:auto; font-weight:400; letter-spacing:normal; }
+.sleep-preview.sleep-card { padding:5px 8px; }
+.sleep-preview { height:var(--rhythm-preview-height,128px); box-sizing:border-box; overflow:hidden; }
+.sleep-preview .sleep-chart { height:calc(var(--rhythm-preview-height,128px) - 12px); }
 .sleep-preview .sleep-tonight { font-size:9px; margin:2px 0; padding:1px 4px; }
-.sleep-preview:has(.sleep-tonight) .sleep-chart { height:115px; }
+.sleep-preview:has(.sleep-tonight) .sleep-chart { height:calc(var(--rhythm-preview-height,128px) - 30px); }
 .sleep-full-stats { padding:18px; }
 .sleep-full-stats .sleep-chart { max-height:300px; }
 .sleep-full-stats .sleep-averages { font-size:12px; }
 .sleep-full-stats .sleep-averages strong { font-size:20px; }
+.sleep-day-heart { fill:#f5d6e3; pointer-events:none; }
+.sleep-day-heart + .sleep-day { fill:#80546a; }
 .sleep-axis.sleep-today { fill:#405a91; font-weight:700; }
 .sleep-card { background:#fff; border:1px solid #e5e9f1; border-radius:14px; padding:10px; color:#263348; flex:1; min-width:0; }
 .sleep-toolbar { display:flex; align-items:center; justify-content:space-between; gap:6px; flex-wrap:wrap; }
@@ -23,6 +26,7 @@
 .sleep-legend i { width:6px; height:6px; border-radius:50%; display:inline-block; }
 .sleep-legend .bed { background:#7a88d4; }.sleep-legend .wake { background:#d9a84d; }
 .sleep-tonight { margin:7px 0 0; padding:5px 7px; background:#f3f5fc; color:#7a87b8; border-radius:6px; font-size:10px; }
+.sleep-inspect { position:absolute; top:0; left:50%; transform:translateX(-50%); width:max-content; max-width:100%; padding:2px 5px; box-sizing:border-box; border-radius:4px; background:#fff; box-shadow:0 1px 5px #23365026; color:#465674; font-size:10px; text-align:center; pointer-events:none; }
 .sleep-chart-wrap { position:relative; min-width:0; margin:7px -5px 0; }
 .sleep-chart { display:block; width:100%; height:auto; overflow:visible; }
 .sleep-axis { font-size:10px; fill:#8b96a6; font-variant-numeric:tabular-nums; }
@@ -50,18 +54,19 @@
 .sleep-goals label { display:flex; flex:1 1 80px; min-width:0; flex-direction:column; gap:4px; font-size:11px; color:#69788c; }
 .sleep-goals input { min-width:0; width:100%; border:1px solid #dde4ed; border-radius:6px; padding:5px; box-sizing:border-box; background:white; color:#35445a; font:inherit; }
 .sleep-goals .btn-small { font-size:11px; padding:5px 10px; }
-.rhythm-dashboard .rest-compact .rest-card.rest-view-quota { flex:none; height:176px; box-sizing:border-box; display:flex; flex-direction:column; padding:8px 10px; }
+.rhythm-dashboard .rest-compact .rest-card.rest-view-quota { position:relative; flex:none; height:var(--rhythm-preview-height,128px); box-sizing:border-box; display:flex; flex-direction:column; padding:8px 10px; }
 .rhythm-dashboard .rest-compact .rest-quota { display:flex; flex-direction:column; justify-content:center; gap:4px; height:auto; flex:1; }
 .rhythm-dashboard .rest-compact .rest-ring { width:100%; max-width:108px; flex:none; }
 .rhythm-dashboard .rest-compact .rest-ring-label strong { font-size:clamp(17px,1.7vw,26px); }
-.rhythm-dashboard .rest-compact .rest-controls { width:100%; display:flex; flex-direction:column; gap:3px; padding:0; }
-.rhythm-dashboard .rest-compact .rest-supervise { font-size:12px; justify-content:space-between; gap:6px; }
+.rhythm-dashboard .rest-compact .rest-controls { position:absolute; top:5px; right:5px; padding:0; }
+.rhythm-dashboard .rest-compact .rest-supervise { width:24px; height:24px; justify-content:center; }
+.rhythm-dashboard .rest-compact .rest-supervise input { width:13px; height:13px; accent-color:#7883b6; margin:0; }
 .rhythm-dashboard .rest-compact .rest-links { justify-content:center; }
 .rhythm-dashboard .rest-compact .rest-links button { font-size:11px; }
 .rhythm-dashboard .rest-compact .rest-refresh { display:none; }
 .rhythm-dashboard:has(.rest-view-settings), .rhythm-dashboard:has(.rest-view-stats) { grid-template-columns:minmax(0,1fr); }
 @media (max-width:900px), (orientation:portrait) {
-  .right-col:has(.rhythm-dashboard) { grid-template-columns:minmax(0,1fr) minmax(0,1fr); grid-template-rows:repeat(6,auto); }
+  .right-col:has(.rhythm-dashboard) { grid-template-columns:minmax(0,.88fr) minmax(0,1.12fr); grid-template-rows:repeat(6,auto); }
   .rest-calendar-group > .rhythm-dashboard { grid-column:1 / -1; grid-row:4; }
   .right-col:has(.rhythm-dashboard) .calendar-section { grid-column:1 / -1; grid-row:5; }
   .right-col:has(.rhythm-dashboard) .overview-section .journey-card { grid-column:1 / -1; grid-row:3; }
@@ -74,10 +79,11 @@
   .rhythm-dashboard .rest-compact .rest-ring { max-width:110px; }
 }
 /* A small hover/focus scrubber; absolute placement preserves the compact card. */
-.sleep-preview { position:relative; }
+.sleep-preview { position:relative; flex:none; }
+.sleep-preview .sleep-chart-wrap { margin-top:0; }
 .sleep-history-slider { position:absolute; left:20px; bottom:0; width:calc(100% - 40px); height:14px; margin:0; padding:0; appearance:none; background:transparent; opacity:0; cursor:ew-resize; }
 .sleep-preview:hover .sleep-history-slider, .sleep-history-slider:focus-visible { opacity:1; }
 .sleep-history-slider:focus-visible { outline:1px solid #7a88d4; outline-offset:1px; border-radius:5px; }
 .sleep-history-slider::-webkit-slider-runnable-track { height:3px; border-radius:3px; background:#e8edf5; }
 .sleep-history-slider::-webkit-slider-thumb { appearance:none; width:24px; height:5px; margin-top:-1px; border-radius:4px; background:#aab6cc; }
-@media (hover:none) { .sleep-history-slider { opacity:.65; height:22px; } .sleep-preview .sleep-chart { height:124px; } }
+@media (hover:none) { .sleep-history-slider { opacity:.65; height:22px; } .sleep-preview .sleep-chart { height:calc(var(--rhythm-preview-height,128px) - 22px); } }

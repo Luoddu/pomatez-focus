@@ -30,7 +30,7 @@ type CounterProps = {
   active: FocusSession | null;
   records: FocusSession[];
   ready: boolean;
-  mergeCloud: (records: FocusSession[], sourceKey: string) => void;
+  mergeCloud: (records: FocusSession[], sourceKey: string, missing?: Set<string>) => void;
   getSnapshot: () => Data;
   bindQuick: (q: QuickTask, rows: FocusTask[]) => void;
   notice: string;
@@ -44,7 +44,7 @@ type CounterProps = {
   pause: () => void;
   resume: () => void;
   finish: () => void;
-  confirm: (seconds: number, completed: number, mood?: number) => void;
+  confirm: (seconds: number, completed: number, mood?: number, carry?: boolean) => void;
   cut: (seconds:number,mood?:number)=>void;
   discard: () => void;
   returnToTiming: () => void;
@@ -337,7 +337,7 @@ const CounterProvider: React.FC = ({ children }) => {
           },
         });
     });
-  const confirm = (seconds: number, completed: number, mood?: number) =>
+  const confirm = (seconds: number, completed: number, mood?: number, carry = false) =>
     action(() => {
       const next = dataRef.current;
       if (!next.active) throw new Error("当前没有待确认记录");
@@ -345,7 +345,8 @@ const CounterProvider: React.FC = ({ children }) => {
         next.active,
         seconds,
         completed,
-        mood
+        mood,
+        carry
       );
       publish({
         active: null,
@@ -469,13 +470,13 @@ const CounterProvider: React.FC = ({ children }) => {
       });
     });
   const count = data.active ? timeParts(data.active).remaining : 1500;
-  const mergeCloud = (records: FocusSession[], sourceKey: string) => {
+  const mergeCloud = (records: FocusSession[], sourceKey: string, missing?: Set<string>) => {
     // Compute first: a conflicting response must leave all local state intact.
     const merged = mergeCloudRecords(
       dataRef.current.records,
       records,
       sourceKey
-    );
+    ).map(r=>missing?.has(r.id) && r.cloudSynced && r.task.sourceKey===sourceKey ? {...r,cloudRowMissing:true} : r);
     try {
       publish({ ...dataRef.current, records: merged });
     } catch (e) {

@@ -30,7 +30,7 @@ test("source isolated and actual saved count excludes pending/demo/future/other 
   assert.equal(readRestLog(storage,"B").events.length,0);
   assert.throws(()=>startRest(readRestLog(storage,"B"),p,"meal",at(10,12),6,"x"),/来源/);
   const r={status:"saved",startedAt:at(10,10),endedAt:at(10,11),completedCount:6,task:{source:"feishu",sourceKey:"A"}};
-  assert.equal(completedBeforeRest([r,{...r,status:"review"},{...r,task:{source:"local",sourceKey:"A"}},{...r,startedAt:at(11,10)},{...r,endedAt:at(10,13)}],"A",at(10,12)),6);
+  assert.equal(completedBeforeRest([r,{...r,status:"review"},{...r,task:{source:"local",sourceKey:"A"}},{...r,startedAt:at(11,10)},{...r,endedAt:at(10,13)},{...r,task:{source:"feishu",sourceKey:"B"}}],"A",at(10,12)),12);
 });
 test("corrupt/empty bytes not overwritten, missing and verified writes still work",()=>{
   for(const raw of ["", "{", JSON.stringify({version:1,scope:"wrong",events:[]})]){
@@ -87,7 +87,8 @@ test("backfill rejects overlaps/future/running focus/open other rest, but paused
   assert.throws(()=>backfillRest(empty,p,"nap",at(10,10),at(10,11),at(10,13),[],{...paused,status:"active"},"run"));
   assert.throws(()=>backfillRest(startRest(empty,p,"meal",at(10,12),6,"m"),p,"nap",at(10,12),at(10,13),at(10,13),[],null,"open"));
   assert.throws(()=>backfillRest(valid,p,"nap",at(10,10),at(10,11),at(10,13),[],null,"dup"));
-  assert.equal(restBackfillWindow(empty,[{...r,task:{source:"local",sourceKey:"A"}}],null,at(10,12)).startedAt,null);
+  assert.equal(restBackfillWindow(empty,[{...r,task:{source:"local",sourceKey:"A"}}],null,at(10,12)).startedAt,at(10,11));
+  assert.equal(restBackfillWindow(empty,[{...r,task:{source:"feishu",sourceKey:"B"}}],null,at(10,12)).startedAt,null);
   const overnight=backfillRest(empty,p,"nap",at(10,23),at(11,1),at(11,2),[],null,"night");
   assert.equal(overnight.events[0].endedAt,at(11,1));
 });

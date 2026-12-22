@@ -3,6 +3,8 @@ import {
   app,
   BrowserWindow,
   ipcMain,
+  clipboard,
+  nativeImage,
   Menu,
   Tray,
   shell,
@@ -13,6 +15,7 @@ import {
 import path from "path";
 import fs from "fs";
 import { FocusService } from "./focus/service";
+import { logSyncOperation } from "./focus/syncDiagnostics";
 import { FocusUpdater } from "./focus/updater";
 import { LocalUpdate } from "./focus/localUpdate";
 import { ActivityWatchRest, validSettings } from "./focus/activitywatch";
@@ -22,6 +25,7 @@ import {SharedEntertainment} from "./focus/sharedEntertainment";
 import { BrowserControl, FarmPresence, validBrowserPolicy } from "./focus/browserControl";
 import { JourneyGateway } from "./focus/journeyGateway";
 import { SleepStore } from "./focus/sleep";
+import { HealthStore } from "./focus/health";
 import { StartupSettings, startsInTray } from "./focus/startup";
 import {GameGuard,GAME_EXECUTABLES} from './focus/strict-supervision/gameGuard';
 import {BedtimeReminder} from './focus/strict-supervision/bedtime';
@@ -55,7 +59,14 @@ let win: BrowserWindow | null = null,
   farmReady = false;
 const service = new FocusService();
 export const sleepStore = new SleepStore(app.getPath('userData'));
+const healthStore = new HealthStore(app.getPath('userData'));
+function healthRequest(q:any) {
+  const result=healthStore.handle(q);
+  if(result.ok && q.op!=='read' && win && !win.isDestroyed()) win.webContents.send('focus:health-changed');
+  return result;
+}
 export const journeyGateway = new JourneyGateway(app.getPath('userData'), request => {
+  if (request.request?.scope === 'health') { journeyGateway.complete({ticket:request.ticket,response:healthRequest(request.request)}); return; }
   if (request.request?.scope === 'sleep') { journeyGateway.complete({ ticket: request.ticket, response: sleepStore.handle(request.request) }); return; }
   if(!win || win.isDestroyed() || !farmReady) throw Error('Farm unavailable');
   win.webContents.send('focus:journey-request',request);
@@ -124,9 +135,14 @@ const handler = (name: string, fn: (value: any) => any) =>
       event.senderFrame !== win.webContents.mainFrame
     )
       throw new Error("Untrusted sender");
+    const directory = app.getPath("userData");
+    logSyncOperation(directory,name,"start",value?.id);
     try {
-      return { ok: true, value: await fn(value) };
+      const result = await fn(value);
+      logSyncOperation(directory,name,"ok",value?.id);
+      return { ok: true, value: result };
     } catch (e: any) {
+      logSyncOperation(directory,name,"failed",value?.id,e);
       return { ok: false, error: e.message || "操作失败" };
     }
   });
@@ -210,7 +226,34 @@ else {
         }
         item.setSavePath(file);
       });
+      handler('calendarNotes', () => require('./assets/calendar-notes.cjs').read(app.getPath('userData')));
+      handler('captureShareTile', async () => {
+        const contents = win!.webContents;
+        const rect = await contents.executeJavaScript(`(()=>{const stage=document.getElementById('farm-share-capture');
+          if (!stage || !stage.querySelector('.farm-share-paper')) return null;
+          const r=stage.getBoundingClientRect(); if(r.left!==0 || r.top!==0 || r.width>innerWidth || r.height>innerHeight)return null;
+          return {x:0,y:0,width:Math.floor(r.width),height:Math.floor(r.height)};})()`);
+        if (!rect || rect.width<200 || rect.width>4096 || rect.height<1 || rect.height>4000) throw Error('分享区域不可用');
+        const zoom=contents.getZoomFactor();
+        const dip={x:0,y:0,width:Math.floor(rect.width*zoom),height:Math.floor(rect.height*zoom)};
+        const image=await contents.capturePage(dip,{stayHidden:true,stayAwake:true});
+        if(contents.getZoomFactor()!==zoom)throw Error('窗口缩放已变化，请重新生成');
+        if(image.isEmpty())throw Error('分享区域截图为空');
+        return image.toDataURL();
+      });
+      handler('exportShare',async value=>{
+        if (!value || !['copy','save'].includes(value.action) || typeof value.png!=='string' ||
+            value.png.length>20000000 || !value.png.startsWith('data:image/png;base64,'))throw Error('无效分享图');
+        const image=nativeImage.createFromDataURL(value.png);
+        if(image.isEmpty())throw Error('分享图无法读取');
+        if(value.action==='copy'){clipboard.writeImage(image);return true;}
+        const result=await dialog.showSaveDialog(win!,{title:'保存番茄近况',defaultPath:'番茄近况-'+new Date().toLocaleDateString('sv-SE')+'.png',filters:[{name:'PNG 图片',extensions:['png']}]});
+        if(result.canceled || !result.filePath)return false;
+        if(path.extname(result.filePath).toLowerCase()!=='.png')throw Error('请选择 PNG 文件名');
+        await fs.promises.writeFile(result.filePath,image.toPNG());return true;
+      });
       handler("status", () => service.status());
+      handler('healthRequest', value => healthRequest({...value,protocol:1,scope:'health'}));
       handler('sleepRequest', value => {
         if(!value || typeof value!=='object' || !['read','stats','goals','set_goals'].includes(value.op)) throw Error('无效作息请求');
         return sleepStore.handle({...value,protocol:1,scope:'sleep',requestId:require('crypto').randomUUID()});
@@ -222,6 +265,7 @@ else {
       handler("adjustToday", (value) => service.adjustToday(value));
       handler("removePlan", (value) => service.removePlan(value));
       handler("projects", () => service.projects());
+      handler("homeTaskCatalog", () => service.homeTaskCatalog());
       handler("taskProjects", (value) => service.taskProjects(value));
       handler("updateTaskProject", (value) => service.updateTaskProject(value));
       handler("createQuickTask", (value) =>
@@ -233,7 +277,7 @@ else {
       handler("completeToday", (value) => service.completeToday(value));
       handler("setup", () => service.setup());
       handler("sync", (value) => service.sync(value));
-      handler("history", () => service.history());
+      handler("history", (force) => service.history(force===true));
       handler("classifyHistory", () => service.classifyHistory());
       handler("archiveHistory", (value) =>
         service.archiveHistory(value)

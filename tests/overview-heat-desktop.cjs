@@ -51,6 +51,9 @@ const records = [
   record(-1, 9, 0, 1500, 8),
   record(0, 23, 30, 1500, 1),
 ];
+records[0].task.projectType = "research";
+records[1].task.title = "昨日回顾样例";
+records[1].colorOverride = "research";
 app
   .whenReady()
   .then(async () => {
@@ -97,7 +100,7 @@ app
     win.webContents.debugger.detach();
     const data = await js(`(()=>{
     const cells=[...document.querySelectorAll('.today-heatmap-cell')];
-    return { stats:[...document.querySelectorAll('.stat')].map(e=>e.dataset.stat),
+    return { stats:[...document.querySelectorAll('.overview-metric')].map(e=>e.dataset.stat),
       legend:!!document.querySelector('.holiday-legend'),
       quotaText:document.querySelector('.rest-card').textContent.includes('今日额度'),
       cells:cells.map(e=>({slot:Number(e.dataset.slot),count:Number(e.dataset.count),title:e.title})),
@@ -105,7 +108,17 @@ app
       health:!!document.querySelector('.rest-ring .rest-health[role="status"]'),
       hiddenLabel:getComputedStyle(document.querySelector('.rest-health-label')).clipPath };
   })()`);
-    assert.deepEqual(data.stats, ["今日番茄", "今日专注时长"]);
+    assert.deepEqual(data.stats, ["今日番茄", "本周科研番茄", "本月科研番茄", "科研番茄 / 总番茄"]);
+    assert.deepEqual(await js("[...document.querySelectorAll('.overview-metric:has(.metric-ratio)')].map(e=>e.title)"),["9 / 10"]);
+    const yesterday = new Date(records[1].startedAt).toLocaleDateString('sv-SE');
+    await js(`document.querySelector('[data-day="${yesterday}"]').dispatchEvent(new KeyboardEvent('keydown',{key:'Enter',bubbles:true}))`);
+    assert.deepEqual(await js("[...document.querySelectorAll('[role=dialog] .r-task')].map(e=>e.textContent)"),["昨日回顾样例"]);
+    assert.match(await js("document.querySelector('.calendar-review-summary').textContent"),/科研 8 个/);
+    await js("document.dispatchEvent(new KeyboardEvent('keydown',{key:'Escape',bubbles:true}))");
+    assert.equal(await js("document.activeElement.dataset.day"),yesterday);
+    await js("document.querySelector('.hm-cell.today').click()");
+    assert.deepEqual(await js("[...document.querySelectorAll('[role=dialog] .r-task')].map(e=>e.textContent)"),["合成热力验收","合成热力验收"]);
+    await js("document.querySelector('[role=dialog] button').click()");
     assert.equal(data.legend, false);
     assert.equal(data.quotaText, false);
     assert.equal(data.health, true);
@@ -165,6 +178,24 @@ app
     checks.push(
       "default 8-24 native overflow viewport preserves all midnight cells on scrolling"
     );
+    const scroll = await js(`(() => {
+      const grid=document.querySelector('.hm-scroll'), heat=document.querySelector('.today-heatmap-viewport');
+      const original=grid.style.width, offset=grid.scrollLeft;
+      const wheel=(delta,extra={}) => {
+        const event=new WheelEvent('wheel',{bubbles:true,cancelable:true,deltaY:delta,...extra});
+        grid.dispatchEvent(event);
+        return event.defaultPrevented;
+      };
+      grid.style.width='100px'; grid.scrollLeft=0;
+      const moved=wheel(2,{deltaMode:1}) && grid.scrollLeft===32;
+      const movedBack=wheel(-32) && grid.scrollLeft===0;
+      const released=!wheel(-24) && !wheel(10,{ctrlKey:true}) && !wheel(10,{deltaX:8});
+      grid.style.width=original; grid.scrollLeft=offset;
+      return [getComputedStyle(grid).scrollbarWidth,getComputedStyle(heat).scrollbarWidth,moved,movedBack,released];
+    })()`);
+    assert.deepEqual(scroll,['none','none',true,true,true]);
+    assert.equal(await js(`document.querySelector('.today-heatmap-viewport').dispatchEvent(new WheelEvent('wheel',{bubbles:true,cancelable:true,deltaY:-32}))`),true);
+    checks.push('hidden scrollbars; horizontal wheel scrolls and releases at the edge, vertical wheel remains native');
     for (const [width, height] of [
       [1040, 800],
       [1080, 1840],
@@ -203,12 +234,27 @@ app
         JSON.stringify(bounds)
       );
       assert.equal(bounds.overflow, false, JSON.stringify(bounds));
+      const calendarFit=await js(`(()=>{
+        const view=document.querySelector('.hm-scroll'), before=view.scrollLeft;
+        const marks=[...view.querySelectorAll('.hm-dow')].filter(n=>n.textContent);
+        const visible=()=>{
+          const left=view.getBoundingClientRect().left;
+          return marks.every(n=>{const ink=document.createRange();ink.selectNodeContents(n);
+            const r=ink.getBoundingClientRect();return r.left>=left-.5 && r.right<=left+n.clientWidth+1;});
+        };
+        const originalWidth=view.style.width;view.style.width="160px";
+        view.scrollLeft=0;const start=visible();view.scrollLeft=view.scrollWidth;
+        const end=view.scrollLeft>0 && visible();view.style.width=originalWidth;view.scrollLeft=before;
+        return [marks.map(n=>n.textContent).join(''),start,end,
+          document.querySelector('.today-heatmap-cell').offsetWidth,getComputedStyle(document.querySelector('.heatmap-content')).columnGap];
+      })()`);
+      assert.deepEqual(calendarFit,['一三五日',true,true,12,'5px']);
       assert.ok(
         bounds.today.right <= bounds.calendar.right - 8,
         JSON.stringify(bounds)
       );
       assert.ok(
-        bounds.today.left >= bounds.scroll.right + 5,
+        Math.abs(bounds.today.left - bounds.scroll.right - 5) < 0.01,
         JSON.stringify(bounds)
       );
       assert.ok(

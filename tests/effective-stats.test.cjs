@@ -15,7 +15,12 @@ const source = `
   export * from ${JSON.stringify(focus + "/shareCard.ts")};
   export * from ${JSON.stringify(focus + "/research.ts")};
   export { default as StatsPanel } from ${JSON.stringify(focus + "/components/StatsPanel.tsx")};
-  export { default as HeatmapCalendar } from ${JSON.stringify(focus + "/components/HeatmapCalendar.tsx")};
+  import React from "react";
+  import Calendar from ${JSON.stringify(focus + "/components/HeatmapCalendar.tsx")};
+  import { useCalendarNotes } from ${JSON.stringify(focus + "/useCalendarNotes.ts")};
+  export function HeatmapCalendar(props) {
+    return React.createElement(Calendar, { ...props, ...useCalendarNotes() });
+  }
   export { default as TodayTimeHeatmap } from ${JSON.stringify(focus + "/components/TodayTimeHeatmap.tsx")};
 `;
 const compiled = esbuild.buildSync({
@@ -38,6 +43,7 @@ const {
 const NativeDate = Date;
 const at = (day, hour = 9, minute = 0) => new NativeDate(2026, 9, day, hour, minute).getTime();
 const NOW = at(14, 18);
+let fixtureNow = NOW;
 const RANGE = rangeOf("week", NOW);
 const weights = { ...DEFAULT_WEIGHTS, misc: 0.6 };
 const record = (day, count, category, extra = {}) => ({
@@ -71,13 +77,13 @@ before(() => {
   dom = new JSDOM('<!doctype html><div id="fixture"></div>', { url: "https://fixture.invalid/", pretendToBeVisual: true });
   // Node's native MessageChannel leaves React16's browser scheduler ports alive.
   // Use the browser fixture's environment and its ordinary timeout fallback.
-  for (const [key, value] of Object.entries({ window: dom.window, document: dom.window.document, navigator: dom.window.navigator, localStorage: dom.window.localStorage, MessageChannel: undefined })) {
+  for (const [key, value] of Object.entries({ window: dom.window, document: dom.window.document, navigator: dom.window.navigator, localStorage: dom.window.localStorage, getComputedStyle: dom.window.getComputedStyle.bind(dom.window), MessageChannel: undefined })) {
     previousGlobals.set(key, Object.getOwnPropertyDescriptor(globalThis, key));
     Object.defineProperty(globalThis, key, { configurable: true, writable: true, value });
   }
   globalThis.Date = class extends NativeDate {
-    constructor(...args) { super(...(args.length ? args : [NOW])); }
-    static now() { return NOW; }
+    constructor(...args) { super(...(args.length ? args : [fixtureNow])); }
+    static now() { return fixtureNow; }
   };
   dom.window.Date = globalThis.Date;
   dom.window.HTMLCanvasElement.prototype.getContext = () => fakeContext();
@@ -88,6 +94,7 @@ before(() => {
   act = require("react-dom/test-utils").act;
 });
 afterEach(() => {
+  fixtureNow = NOW;
   act(() => { ReactDOM.unmountComponentAtNode(document.getElementById("fixture")); });
   drawn.length = 0;
   localStorage.clear();
@@ -207,6 +214,29 @@ test("0.29 repeated three/100 times sums exactly 0.87/29 across summary, day/mon
     render(HeatmapCalendar, { records: raw, weights: w });
     assert.equal(document.querySelector(".hm-cell.today").textContent, String(Math.round(expected)));
     assert.equal(Number(document.querySelector(".hm-cell.today").dataset.count), expected);
+    const future = document.querySelector(".hm-cell.future");
+    assert.equal(future.getAttribute("aria-label"),future.dataset.day);
+  }
+});
+
+test("calendar keeps the history and appends two empty Monday-Sunday columns across months and years", () => {
+  const records = [];
+  for (const [today, first, last, month] of [
+    ["2026-11-26", "2026-11-30", "2026-12-13", "12月"],
+    ["2026-12-27", "2026-12-28", "2027-01-10", "1月"],
+  ]) {
+    fixtureNow = new NativeDate(today + "T12:00:00").getTime();
+    render(HeatmapCalendar, {records});
+    assert.equal(document.querySelector(".hm-cell.today").dataset.day,today);
+    const months = [...document.querySelectorAll(".hm-month")];
+    assert.equal(months.length,18);
+    assert.equal(months.at(-2).textContent,month);
+    assert.equal(months.at(-1).textContent,"");
+    const upcoming = [...document.querySelectorAll(".hm-cell")].filter(e=>e.dataset.day>=first);
+    assert.equal(upcoming.length,14);
+    assert.equal(upcoming.at(-1).dataset.day,last);
+    assert.ok(upcoming.every(e=>e.matches(".future") && !e.hasAttribute("role") && !e.textContent));
+    assert.ok([...document.querySelectorAll(".hm-badge-slot")].slice(-2).every(e=>!e.childElementCount));
   }
 });
 
@@ -254,6 +284,126 @@ test("month calendar, fractional tiers and embedded today heat use effective cou
   const fractionalWeek = document.querySelector(".hm-week-total");
   assert.equal(fractionalWeek.textContent, "0"); assert.equal(fractionalWeek.title, "本周有效 0.29 个番茄");
   assert.equal(document.querySelector('.today-heatmap-cell[data-slot="18"]').title, "09:00–09:30 · 0.29 个番茄");
+});
+
+test("an open calendar review updates both its day summary and its contents when records refresh", () => {
+  const update = records => render(HeatmapCalendar, {
+    records, weights, renderDayRecords: () => React.createElement("ul", null,
+      records.map((r, i) => React.createElement("li", { key: i }, r.task.title)))
+  });
+  const first = record(14, 2, "research");
+  update([first]);
+  click(document.querySelector(".hm-cell.today"));
+  assert.equal(document.querySelector(".calendar-review-summary").textContent, "科研 2 个");
+  update([first, record(14, 3, "delivery")]);
+  assert.equal(document.querySelector(".calendar-review-summary").textContent, "科研 2 个 · 项目 3 个");
+  assert.equal(document.querySelectorAll(".calendar-review li").length, 2);
+});
+
+test("zero-credit mood tomatoes remain available for day review with their original count and time", () => {
+  const original = record(14,2,"unclassified",{colorOverride:"mood",acceptedSeconds:3000});
+  const records = [original];
+  const moodWeights = {...weights,mood:0};
+  assert.equal(effectiveCount(records,moodWeights),0);
+  assert.equal(effectiveRecords(records,moodWeights)[0].acceptedSeconds,3000);
+  render(HeatmapCalendar,{records,weights:moodWeights});
+  click(document.querySelector(".hm-cell.today"));
+  assert.match(document.querySelector(".hm-day-detail").textContent,/心情 2 个/);
+  assert.equal(original.completedCount,2);
+});
+
+test("research calendar counts only effective research; all view restores dates, colors and notes", async () => {
+  const records=[record(12,4,"misc",{colorOverride:"research"}), record(12,9,"delivery"),
+    record(13,3,"research",{colorOverride:"misc"}), record(14,10,"research")];
+  const w={...weights,research:0.5};
+  window.focusApi={calendarNotes:async()=>({"2026-10-12":{tone:"love",mark:"游",heart:true,cellLabel:"杭"}})};
+  const draw=async researchOnly=>act(async()=>{ReactDOM.render(React.createElement(HeatmapCalendar,
+    {records,weights:w,researchOnly,goals:{[researchWeeks(records,NOW,1)[0].key]:researchOnly ? 7 : 60}}),
+    document.getElementById("fixture"));});
+  const cell=n=>document.querySelector(`[data-day="2026-10-${n}"]`);
+  try {
+    await draw(false);
+    assert.equal(cell(12).textContent,"杭");
+    await draw(true);
+    assert.equal(cell(12).textContent,"2");
+    assert.equal(cell(12).dataset.tone,"research");
+    assert.equal(cell(12).querySelector(".hm-heart"),null);
+    assert.equal(cell(13).textContent,"");
+    assert.equal(cell(13).style.backgroundColor,"rgb(239, 240, 243)");
+    assert.equal(cell(14).textContent,"5");
+    assert.notEqual(cell(14).style.backgroundColor,cell(12).style.backgroundColor);
+    assert.equal(document.querySelector(".hm-badge-slot.met .hm-week-total").textContent,"7");
+    assert.ok([...document.querySelectorAll(".hm-cell.future")].every(e=>!e.textContent));
+    await draw(false);
+    assert.equal(cell(12).dataset.tone,"mixed");
+    assert.equal(cell(12).dataset.count,"11");
+    assert.equal(cell(12).textContent,"杭");
+    assert.ok(cell(12).querySelector(".hm-heart"));
+    assert.equal(document.querySelector(".hm-badge-slot.met"),null);
+  } finally {delete window.focusApi;}
+});
+
+test("research calendar and an open day review cross the same record time together", () => {
+  const records=[record(14,3,"research",{startedAt:at(14,15),endedAt:at(14,16)}),record(14,8,"misc")];
+  const draw=hour=>render(HeatmapCalendar,{records,researchOnly:true,now:at(14,hour),
+    renderDayRecords:(_day,items)=>React.createElement("ul",{},items.map(r=>React.createElement("li",{key:r.id},r.task.title)))});
+  draw(10);
+  click(document.querySelector(".hm-cell.today"));
+  assert.equal(document.querySelector(".hm-cell.today").dataset.count,"0");
+  assert.equal(document.querySelectorAll(".calendar-review li").length,0);
+  draw(16);
+  assert.equal(document.querySelector(".hm-cell.today").dataset.count,"3");
+  assert.equal(document.querySelector(".calendar-review li").textContent,records[0].task.title);
+  assert.equal(document.querySelectorAll(".calendar-review li").length,1);
+});
+
+test("clicked and hovered days show only the date, optional holiday and raw counts per type", async () => {
+  const note = { tone:"project", mark:"班", heart:false };
+  const dates = ["2026-10-01","2026-10-02"];
+  window.focusApi = {calendarNotes:async()=>Object.fromEntries(dates.map(date=>[date,note]))};
+  try {
+    await act(async()=>{ ReactDOM.render(React.createElement(HeatmapCalendar,{
+      records:[record(2,1,"misc"),record(2,2,"research"),record(14,4,"delivery")], weights:{...weights,misc:0.8}
+    }),document.getElementById("fixture")); });
+    for(const [index,expected] of ["2026年10月1日 · 国庆节 · 0 个番茄","2026年10月2日 · 国庆节 · 杂事 1 个 · 科研 2 个"].entries()) {
+      const cell=document.querySelector(`[data-day="${dates[index]}"]`);
+      assert.equal(cell.textContent,["值","班"][index]);
+      act(()=>{cell.dispatchEvent(new window.MouseEvent("mouseover",{bubbles:true}));});
+      const tooltip=document.querySelector(".heatmap-tip").textContent;
+      assert.equal(tooltip,expected);
+      click(cell);
+      const detail = document.querySelector(".hm-day-detail").textContent;
+      assert.equal(detail,tooltip);
+      assert.doesNotMatch(detail,/分钟|[%％]/);
+      if(index) assert.match(detail,/杂事 1 个/);
+      click(cell);
+      assert.equal(document.querySelector(".hm-day-detail"),null);
+    }
+    click(document.querySelector('.hm-cell.today'));
+    assert.equal(document.querySelector(".hm-day-detail").textContent,"2026年10月14日 · 项目 4 个");
+  } finally { delete window.focusApi; }
+});
+
+test("named trip hearts across weeks show location above three, with raw amounts on click", async () => {
+  const trip={tone:"love",heart:true,mark:"游"};
+  window.focusApi={calendarNotes:async()=>({
+    "2026-10-11":{...trip,cellLabel:"杭"},
+    "2026-10-12":{...trip,cellLabel:"州"},
+    "2026-10-13":trip
+  })};
+  try {
+    await act(async()=>{ ReactDOM.render(React.createElement(HeatmapCalendar,{
+      records:[record(11,4,"research"),record(12,7,"delivery"),record(13,5,"research")],
+    }),document.getElementById("fixture")); });
+    for(const [date,text,detail] of [[11,"杭","科研 4 个"],[12,"州","项目 7 个"],[13,"5","科研 5 个"]]){
+      const cell=document.querySelector(`[data-day="2026-10-${date}"]`);
+      assert.equal(cell.dataset.heart,"true");
+      assert.equal(cell.textContent,text);
+      click(cell);
+      assert.equal(document.querySelector(".hm-day-detail").textContent,`2026年10月${date}日 · ${detail}`);
+      click(cell);
+    }
+  } finally { delete window.focusApi; }
 });
 
 test("today heat distributes weighted mass across original real time boundaries", () => {

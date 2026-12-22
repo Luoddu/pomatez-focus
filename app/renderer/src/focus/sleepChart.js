@@ -1,15 +1,31 @@
 // Minutes relative to the wake day's midnight keep 23:30 and 00:30 adjacent.
-export function sleepGoalMarker(value, goal) {
+export const sleepRangeKey = 'pomatez-sleep-marker-ranges-v1';
+export const defaultSleepRanges = { check: 30, late: 60 };
+
+export function validSleepRanges(check, late) {
+  return Number.isSafeInteger(check) && Number.isSafeInteger(late) && check >= 0 && late > check;
+}
+
+export function loadSleepRanges(store) {
+  try {
+    const saved = JSON.parse(store.getItem(sleepRangeKey));
+    if (saved && validSleepRanges(saved.check, saved.late)) return { check: saved.check, late: saved.late };
+  } catch { /* Fall back to the original chart scale. */ }
+  return defaultSleepRanges;
+}
+
+export function sleepGoalMarker(value, goal, ranges = defaultSleepRanges) {
   if (!Number.isFinite(value) || !Number.isFinite(goal)) return null;
   const late = value - goal;
-  return late <= 20 ? 'check' : late <= 50 ? 'late' : 'very-late';
+  return late <= ranges.check ? 'check' : late <= ranges.late ? 'late' : 'very-late';
 }
+export const HOME_SLEEP_DAYS = 10;
 export function sleepHomeRows(rows, next, now) {
   const today = new Date(now + 8 * 3600000).toISOString().slice(0, 10);
   const midnight = Date.parse(today + 'T00:00:00+08:00');
   const known = new Map([...rows, ...(next ? [next] : [])].map(row => [row.day, row]));
-  return Array.from({ length: 7 }, (_, i) => {
-    const day = new Date(midnight + (i - 5) * 86400000 + 8 * 3600000).toISOString().slice(0, 10);
+  return Array.from({ length: HOME_SLEEP_DAYS }, (_, i) => {
+    const day = new Date(midnight + (i - (HOME_SLEEP_DAYS - 2)) * 86400000 + 8 * 3600000).toISOString().slice(0, 10);
     return known.get(day) || { day, bedtimeAt: null, wakeAt: null };
   });
 }

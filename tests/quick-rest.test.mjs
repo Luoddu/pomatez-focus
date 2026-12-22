@@ -20,6 +20,22 @@ test("defaults and sequential meal/nap/gym estimates move predictions and surviv
   assert.deepEqual(readRestLog((writeRestLog(storage,log),storage),"local"),log);
   assert.equal(JSON.stringify(records),raw);
 });
+
+test("a saved local tomato displayed in a Feishu journey accepts its preceding real gap",()=>{
+  const p={...plan(),scope:"current"},log={...blank(),scope:p.scope};
+  const cloud={...record("cloud",at(9),at(10)),task:{source:"feishu",sourceKey:p.scope},completedCount:2};
+  const previous=record("local-1",at(10),at(10,20));
+  const target={...record("local-2",at(10,49)+15000,at(11,15)),task:{source:"local",projectType:"software"}};
+  const foreign={...target,id:"foreign",task:{source:"feishu",sourceKey:"other"}};
+  const mixed=[cloud,previous,target,foreign], raw=JSON.stringify(mixed);
+  const insert=(events,id)=>quickRest(events,p,"meal",at(12),mixed,null,"meal",id);
+  const result=insert(log,target.id);
+  assert.deepEqual(result.events.map(e=>[e.startedAt,e.endedAt,e.afterCount]),[[previous.endedAt,target.startedAt,3]]);
+  assert.throws(()=>insert(result,target.id),/空档已满/);
+  assert.throws(()=>insert(log,foreign.id),/番茄/);
+  assert.throws(()=>quickRest(log,p,"meal",at(12),[...mixed,{...target,id:"future",startedAt:at(13)}],null,"meal","future"),/未来|尚未/);
+  assert.equal(JSON.stringify(mixed),raw);
+});
 test("standalone nap and recent short break start at current time; previous day not consumed",()=>{
   assert.equal(quickRest(blank(),plan(),"nap",at(14,5),records,null,"n").events[0].endedAt,at(14,25));
   const old=record("old",at(0)-7200000,at(0)-3600000);

@@ -103,6 +103,12 @@ app.whenReady().then(async () => {
           value
         )});i.dispatchEvent(new Event('input',{bubbles:true}))})()`
       );
+    const flushEdit = async (kind) => {
+      // The local edit queue now observes a five-minute quiet period.
+      await until(() => js(`JSON.parse(localStorage.getItem('pomatez-quick-edit-outbox-v1')||'[]').some(e=>e.kind===${JSON.stringify(kind)}&&e.state==='pending')`));
+      await until(() => js("document.querySelector('[aria-label=手动同步]')?.disabled===false"));
+      await click("手动同步");
+    };
     const reload = async () => {
       const ready = new Promise((r) =>
         win.webContents.once("did-finish-load", r)
@@ -187,6 +193,7 @@ app.whenReady().then(async () => {
     await js(
       "[...document.querySelectorAll('.record-color-menu button')].find(b=>b.textContent.includes('科研')).click()"
     );
+    await flushEdit("color");
     await until(
       async () =>
         (await client.history()).records[0].colorOverride === "research"
@@ -243,20 +250,23 @@ app.whenReady().then(async () => {
     const assertEditorReachable = async () => {
       await wait(120);
       const geometry = await js(`(()=>{
-        const p=document.querySelector('.right-col');
+        const p=document.querySelector('.manual-dialog[role=dialog][aria-modal=true]');
         p.scrollTop=p.scrollHeight;
         document.querySelector('.manual-actions').scrollIntoView({block:'end'});
-        return {scroll: getComputedStyle(p).overflowY, hidden:getComputedStyle(document.querySelector('.records')).display};
+        return {scroll:getComputedStyle(p).overflowY, detached:!document.querySelector('.right-col').contains(p),
+          covered:document.querySelector('.manual-dialog-backdrop').contains(document.elementFromPoint(innerWidth/2,innerHeight/2))};
       })()`);
       assert.equal(geometry.scroll, "auto");
-      assert.equal(geometry.hidden, "none");
+      assert.equal(geometry.detached,true);
+      assert.equal(geometry.covered,true);
       const buttonGeometry = await js(`(()=>{
-        const p=document.querySelector('.right-col').getBoundingClientRect();
+        const p=document.querySelector('.manual-dialog').getBoundingClientRect();
         return [...document.querySelectorAll('.manual-actions button')].map(b=>{
           const r=b.getBoundingClientRect();
           return {top:r.top,bottom:r.bottom,left:r.left,right:r.right,pTop:p.top,pBottom:p.bottom,height:innerHeight,width:innerWidth,hit:b.contains(document.elementFromPoint(r.left+r.width/2,r.top+r.height/2))};
         });
       })()`);
+      assert.equal(buttonGeometry.length,2);
       assert.ok(buttonGeometry.every(r=>r.top>=Math.max(0,r.pTop)&&r.bottom<=Math.min(r.height,r.pBottom)+1&&r.left>=0&&r.right<=r.width&&r.hit), JSON.stringify(buttonGeometry));
     };
     win.setContentSize(1040, 580);
@@ -318,6 +328,7 @@ app.whenReady().then(async () => {
       "endpoint edits use explicit-duration anchor and recorded pauses; no auto-shrunk hint; count stays independent"
     );
     await click("保存修改");
+    await flushEdit("edit");
     await until(
       async () =>
         Math.abs(
@@ -325,7 +336,7 @@ app.whenReady().then(async () => {
             (start + 1800000)
         ) < 1000
     );
-    assert.equal(await js("Boolean(document.querySelector('.is-editing-record'))"), false);
+    assert.equal(await js("Boolean(document.querySelector('.manual-dialog'))"), false);
     assert.equal(
       (await client.history()).records[0].acceptedSeconds,
       1800
@@ -346,6 +357,7 @@ app.whenReady().then(async () => {
     await input("#manual-end", await js(`(()=>{const d=new Date(${start + 2400000});d.setMinutes(d.getMinutes()-d.getTimezoneOffset());return d.toISOString().slice(0,19)})()`));
     assert.equal(await js("Number(document.querySelector('#manual-minutes').value)"),40);
     await click("保存修改");
+    await flushEdit("edit");
     await until(async () => (await client.history()).records[0].acceptedSeconds === 2400);
     assert.equal((await client.history()).records[0].completedCount, 1);
     checks.push("manual endpoint extension includes ten additional working minutes, count stays independent");

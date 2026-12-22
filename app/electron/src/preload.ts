@@ -5,6 +5,15 @@ const invoke = async (name: string, value?: any) => {
   return reply.value;
 };
 contextBridge.exposeInMainWorld("focusApi", {
+  healthRequest: (value:any) => invoke('healthRequest',value),
+  onHealthChanged: (callback:()=>void) => {
+    const listener=()=>callback();
+    ipcRenderer.on('focus:health-changed',listener);
+    return ()=>ipcRenderer.removeListener('focus:health-changed',listener);
+  },
+  calendarNotes: () => invoke('calendarNotes'),
+  captureShareTile: () => invoke('captureShareTile'),
+  exportShare: (value:any) => invoke('exportShare',value),
   sleepRequest: (value:any) => invoke('sleepRequest',value),
   journeyResult: (value:any) => invoke('journeyResult',value),
   onJourneyRequest: (callback:(request:any)=>void) => {
@@ -62,6 +71,7 @@ contextBridge.exposeInMainWorld("focusApi", {
   adjustToday: (value: any) => invoke("adjustToday", value),
   removePlan: (value: any) => invoke("removePlan", value),
   projects: () => invoke("projects"),
+  homeTaskCatalog: () => invoke("homeTaskCatalog"),
   createQuickTask: (value: any) => invoke("createQuickTask", value),
   taskProjects: (value: any) => invoke("taskProjects", value),
   updateTaskProject: (value: any) => invoke("updateTaskProject", value),
@@ -72,7 +82,7 @@ contextBridge.exposeInMainWorld("focusApi", {
   configure: (value: any) => invoke("configure", value),
   setup: () => invoke("setup"),
   sync: (value: any) => invoke("sync", value),
-  history: () => invoke("history"),
+  history: (force=false) => invoke("history",force===true),
   classifyHistory: () => invoke("classifyHistory"),
   archiveHistory: (value: any) => invoke("archiveHistory", value),
   journal: () => invoke("journal"),

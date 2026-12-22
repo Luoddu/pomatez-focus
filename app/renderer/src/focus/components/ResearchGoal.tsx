@@ -1,7 +1,7 @@
-import React, { useEffect, useRef, useState } from "react";
+import { useGoalPopover } from "./useGoalPopover";
+import React, { useState } from "react";
 import type { FocusSession } from "../session";
 import {
-  loadResearchGoals,
   researchGoal,
   researchWeeks,
   saveResearchGoal,
@@ -13,69 +13,47 @@ import type { TomatoWeights } from "../weights";
 export default function ResearchGoal({
   records,
   weights,
+  goals, onGoals, selected, onSelect, now,
 }: {
   records: FocusSession[];
   weights?: TomatoWeights;
+  goals: Record<string, number>;
+  onGoals: (goals: Record<string, number>) => void;
+  selected: boolean;
+  onSelect: () => void;
+  now: number;
 }) {
-  const [goals, setGoals] = useState(loadResearchGoals);
-  useEffect(()=>{const reload=()=>setGoals(loadResearchGoals());window.addEventListener("pomatez:preferences-changed",reload);return ()=>window.removeEventListener("pomatez:preferences-changed",reload);},[]);
-  const [open, setOpen] = useState(false);
   const [input, setInput] = useState("");
   const [error, setError] = useState("");
-  const [now, setNow] = useState(Date.now);
-  const root = useRef<HTMLSpanElement>(null);
-  useEffect(() => {
-    const refresh = () => setNow(Date.now());
-    const timer = setInterval(refresh, 60000);
-    window.addEventListener("focus", refresh);
-    const dismiss = (e: PointerEvent) => {
-      if (!root.current?.contains(e.target as Node)) setOpen(false);
-    };
-    document.addEventListener("pointerdown", dismiss);
-    return () => {
-      clearInterval(timer);
-      window.removeEventListener("focus", refresh);
-      document.removeEventListener("pointerdown", dismiss);
-    };
-  }, []);
   const count = Math.round(
     researchWeeks(records, now, 1)[0].count * (weights?.research ?? 1) * 100
   ) / 100;
   const goal = researchGoal(now, goals);
-  const show = () => {
+  const editor = useGoalPopover(() => {
     setInput(String(goal));
     setError("");
-    setOpen(true);
-  };
+  });
   const save = () => {
     try {
-      setGoals(saveResearchGoal(Date.now(), Number(input)));
-      setOpen(false);
+      onGoals(saveResearchGoal(Date.now(), Number(input)));
+      editor.close();
     } catch (e) {
       setError((e as Error).message);
     }
   };
   return (
-    <span
-      ref={root}
-      className="weekgoal research-weekgoal"
-      onMouseEnter={show}
-      onMouseLeave={() => {
-        if (!root.current?.contains(document.activeElement))
-          setOpen(false);
-      }}
-      onKeyDown={(e) => {
-        if (e.key === "Escape") setOpen(false);
-      }}
-    >
+    <span className="weekgoal research-weekgoal" {...editor.bindings}>
       <button
         type="button"
         className={`weekgoal-chip research-goal${
           count >= goal ? " met" : ""
         }`}
-        aria-label="设置科研周目标"
-        aria-expanded={open}
-        onClick={show}
+        aria-label="查看科研番茄月历"
+        aria-pressed={selected}
+        aria-describedby="research-goal-help"
+        aria-expanded={editor.open}
+        onClick={() => { onSelect(); editor.close(); }}
+        onKeyDown={e => { if (e.key === "ArrowDown") { e.preventDefault(); editor.show(); } }}
       >
         <span
           className="wg-fill"
@@ -86,7 +64,8 @@ export default function ResearchGoal({
           {count >= goal ? " ✓" : ""}
         </span>
       </button>
-      {open && (
+      <span id="research-goal-help" hidden>点击查看科研番茄；悬停或按 ↓ 设置科研周目标</span>
+      {editor.open && (
         <div
           className="weekgoal-pop"
           role="dialog"

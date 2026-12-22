@@ -8,6 +8,7 @@ import {
   fitJourneyDay,
   journeyHour,
   journeySlotTimes,
+  occupiedRestStages,
   JourneyTime,
   journeyDay,
   locked,
@@ -244,7 +245,11 @@ export default function TodayJourney({
       ? selected?.task || null
       : null;
   const today = offset === 0;
-  const actualRests = controls.restLog?.events.filter(e => journeyDay(e.startedAt) === day) || [];
+  const actualRests = useMemo(() => controls.restLog?.scope === scope
+    ? controls.restLog.events.filter(e => journeyDay(e.startedAt) === day) : [], [controls.restLog, scope, day]);
+  const occupiedStages = useMemo(() => displayPlan
+    ? occupiedRestStages(displayPlan, done, controls.active, actualRests) : new Set<string>(),
+    [displayPlan, done, controls.active, actualRests]);
   const restDetails = (event: RestEvent) => {
     const when = (at: number) => new Date(at).toLocaleTimeString("zh-CN", {hour12:false});
     return `${ACTUAL_REST[event.kind].label}${event.estimated ? "（估算）" : ""} · ${when(event.startedAt)}—${event.endedAt === null ? "进行中" : when(event.endedAt)} · ${restClock(event, restNow)} · 第${event.afterCount}个番茄后`;
@@ -433,7 +438,6 @@ export default function TodayJourney({
   return (
     <div
       className="card journey-card"
-      data-long={slots.length > 16}
       data-day={day}
       data-scope={scope}
       data-trimmed={fitted?.hidden.length || 0}
@@ -661,6 +665,7 @@ export default function TodayJourney({
                       resting =
                         plan.resting === s.id &&
                         (plan.restingAction || `${s.id}:0`) === key;
+                    if (!resting && !plan.passedActions.includes(key) && occupiedStages.has(s.id)) return null;
                     if (actualRests.some(event => event.presetKey === key && event.kind === kind)) return null;
                     return (
                       <button

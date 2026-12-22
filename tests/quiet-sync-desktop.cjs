@@ -62,6 +62,7 @@ app.whenReady().then(async()=>{try{
   assert.ok(await js("document.querySelector('.toast')?.textContent.includes('专注成果已同步')"));checks.push('past manual entry works during active focus, default ends at active start; paused timer unchanged, overlap rejected with form retained; explicit sync still reports result');
   const originalRecords=(await stored()).records;await js("document.querySelector('.record').dispatchEvent(new MouseEvent('contextmenu',{bubbles:true,cancelable:true,clientX:400,clientY:300}))");await until(()=>js("!!document.querySelector('[role=menuitemradio]')"));await js("document.querySelector('[role=menuitemradio]').click()");
   await until(async()=>(await queue()).length===2);await click('手动同步');await until(async()=>(await queue()).length===2&&(await queue()).every(e=>e.state==='failed'));
+  await click("同步队列");
   const failedColors=await queue();
   for(const failedColor of failedColors){assert.equal(failedColor.kind,'color');await until(()=>js(`!!document.querySelector('[aria-label="放弃未同步修改 ${failedColor.id}"]:not(:disabled)')`));await click('放弃未同步修改 '+failedColor.id);assert.deepEqual(await js(`JSON.parse(localStorage.getItem('pomatez-discarded-edit-v1:${failedColor.id}')).entry`),failedColor);}
   await until(async()=>(await queue()).length===0);assert.deepEqual((await stored()).records,originalRecords);assert.deepEqual((await stored()).active,paused);assert.equal(recolors,2);checks.push('same-task color failures each have verified discard backup; no automatic requeue; original saved records/current timer untouched');
@@ -80,7 +81,7 @@ app.whenReady().then(async()=>{try{
   checks.push('held sync receipt persists; intervening edit defers archive and correction, then resumes each once without retiring pending intent');
   checks.push('manual request survives interrupted write and emits exactly one result notice after deferred completion');
   const classificationsBefore=classifies.filter(s=>s==='synthetic-quiet').length;
-  hold=true;await add('Synthetic source guard');await click('手动同步');await until(()=>!!releaseCreate);
+  hold=true;await add('Synthetic source guard');await click('设置');await click('完整对账');await click('设置');await until(()=>!!releaseCreate);
   const switchSource=async next=>{source=next;await click('设置');await js("document.querySelector('form.field-grid').dispatchEvent(new Event('submit',{bubbles:true,cancelable:true}))");await until(()=>js("!document.querySelector('.settings-save').disabled"));await click('设置');await until(()=>js("!document.querySelector('.gen-btn').disabled"))};
   await switchSource('synthetic-other');await wait(150);assert.equal(classifies.includes('synthetic-other'),false);
   await switchSource('synthetic-quiet');hold=false;releaseCreate();await until(async()=>(await queue()).length===0);await until(()=>classifies.filter(s=>s==='synthetic-quiet').length===classificationsBefore+1);
@@ -88,6 +89,7 @@ app.whenReady().then(async()=>{try{
   const original=(await stored()).records[0];failCorrect=true;
   await click('修改记录 '+original.id);await set('[aria-label="补记番茄数"]',1);await click('保存修改');await click('手动同步');
   await until(async()=>(await queue())[0]?.state==='failed');const failedEdit=(await queue())[0];
+  await click("同步队列");
   await until(()=>js(`!!document.querySelector('[aria-label="放弃未同步修改 ${failedEdit.id}"]:not(:disabled)')`));
   await click('放弃未同步修改 '+failedEdit.id);await until(async()=>(await queue()).length===0);
   assert.deepEqual((await stored()).records[0],original);assert.deepEqual(await js(`JSON.parse(localStorage.getItem('pomatez-discarded-edit-v1:${failedEdit.id}')).entry`),failedEdit);
@@ -106,6 +108,11 @@ app.whenReady().then(async()=>{try{
   await until(()=>js(`!!document.querySelector('.quad-iu [data-task-group="${key}"]')`));
   await js("document.querySelector('[data-task-group=t1] .chip').dispatchEvent(new MouseEvent('contextmenu',{bubbles:true,cancelable:true,clientX:200,clientY:200}))");
   await click('完成这个番茄（不计专注时间）');assert.equal(completes.length,0);
+  assert.equal(await js("!!document.querySelector('.outbox-status,.completion-status')"),false);
+  await click('同步队列');
+  assert.equal(await js("!!document.querySelector('[role=dialog] .outbox-status') && !!document.querySelector('[role=dialog] .completion-status')"),true);
+  await click('关闭同步队列');
+  assert.equal(await js("!!document.querySelector('.outbox-status,.completion-status')"),false);
   await advance(539000);assert.equal(creates.length,0);assert.equal(saved.length,0);
   await advance(540000);await until(async()=>(await queue()).length===0&&saved.length===1&&completes.length===1);assert.deepEqual(completes,['p1']);
   assert.equal(await js(`document.querySelectorAll('.quad-iu [data-task-group="t-${quick.id}"] .chip').length`),2);
@@ -115,7 +122,7 @@ app.whenReady().then(async()=>{try{
   await advance(900000);await add('Synthetic later');hold=false;releaseCreate();await until(async()=>(await queue()).length===1);assert.equal(creates.length,3);
   await advance(1199000);assert.equal(creates.length,3);await advance(1200000);await until(async()=>(await queue()).length===0);assert.equal(creates.length,4);checks.push('new operation during in-flight request stops next write until its own quiet deadline');
   fail=true;await add('Synthetic retry');await advance(1500000);await until(async()=>(await queue())[0]?.state==='failed');await advance(1560000);assert.equal(creates.length,5);
-  fail=false;await click('重试待同步操作');await until(async()=>(await queue()).length===0);assert.equal(creates.length,6);checks.push('failed work retained without repeat loop; explicit retry immediately succeeds');
+  fail=false;await click('同步队列');await click('重试待同步操作');await until(async()=>(await queue()).length===0);assert.equal(creates.length,6);checks.push('failed work retained without repeat loop; explicit retry immediately succeeds');
   await add('Synthetic restart');assert.equal(creates.length,6);assert.equal((await stored()).records.length,1);checks.push('restart seed preserves pending task and saved history');
  }
  assert.equal(win.isVisible(),false);assert.equal(win.webContents.isAudioMuted(),true);

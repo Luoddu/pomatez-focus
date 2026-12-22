@@ -94,9 +94,14 @@ def runtime():
         raise ValueError('打卡运行环境已变化，请核验后更新绑定')
     return cfg
 
-def call(payload):
+def call(payload, *, health=False):
     cfg = runtime()
-    proc = subprocess.run([cfg['node'], cfg['client']], input=json.dumps(payload, ensure_ascii=False),
+    client = cfg['client']
+    if health:
+        if 'journey-client.cjs' not in cfg['hashes']:
+            raise ValueError('健康记录客户端未通过版本校验')
+        client = str(Path(client).parent / 'journey-client.cjs')
+    proc = subprocess.run([cfg['node'], client], input=json.dumps(payload, ensure_ascii=False),
                           text=True, encoding='utf-8', capture_output=True, shell=False,
                           creationflags=getattr(subprocess, 'CREATE_NO_WINDOW', 0), timeout=15)
     reply = json.loads(proc.stdout)
@@ -198,6 +203,26 @@ def safe(handler):
             return json.dumps({'error': {'code': 'SLEEP_BRIDGE', 'message': message}}, ensure_ascii=False)
     return run
 
+HEALTH_HINT = ('本人私聊明确报餐、发送当餐照片、报体重或完成运动后，使用农场健康工具。'
+               '根据用户交代的食用量或照片估算碳蛋脂；看不清分量时可以先只记菜名，之后按原recordId补全。'
+               '时间来自原消息或用户明确时间。同一餐、同一次训练重试须复用原UUID与原参数。'
+               '收据ok后才说已记录。保留运动形式、分钟、强度；消耗只采用用户提供值。'
+               '不把示例、讨论或计划当作真实记录。用户明确提供目标再设置。')
+
+def health_record(params, **kwargs):
+    authorize()
+    key = str(uuid.UUID(params['request_id']))
+    return checked(call({'scope':'health', 'protocol':1, 'requestId':key, 'op':'record', 'entry':params['entry']}, health=True))
+
+def health_fill(params, **kwargs):
+    authorize()
+    return checked(call({'scope':'health','protocol':1,'requestId':str(uuid.UUID(params['request_id'])),
+                         'op':'fill_meal','recordId':str(uuid.UUID(params['record_id'])),'nutrients':params['nutrients']}, health=True))
+
+def health_read(params, **kwargs):
+    authorize()
+    return checked(call(req('read',scope='health', **({'day':params['day']} if 'day' in params else {})), health=True))
+
 def register(ctx):
     specs = [
         ('pomatez_sleep_check_in', HINT, {'text': {'type':'string'}, 'request_id': {'type':'string','description':'UUID；同一操作失败重试必须原样复用'}, 'at': {'type':'string','description':'原始报到消息或用户明确的实际ISO时间，含时区；不能取工具调用时间'}}, ['text','request_id','at'], check_in),
@@ -207,4 +232,18 @@ def register(ctx):
     ]
     for name, description, properties, required, handler in specs:
         ctx.register_tool(name=name, toolset='hermes-weixin', schema={'name':name,'description':description,'parameters':{'type':'object','properties':properties,'required':required,'additionalProperties':False}}, handler=safe(handler))
+    numbers={k:{'type':'number'} for k in ('weight','fatPercent','kcal','carbs','protein','fat','minutes','burned')}
+    entry={'type':'object','additionalProperties':False,'required':['kind','at'],'properties':{
+        'kind':{'enum':['body','meal','exercise','goals']},'at':{'type':'string','description':'实际ISO时间，含秒与+08:00或Z'},
+        **numbers, **{k:{'type':'string'} for k in ('name','activity','intensity')}}}
+    health_specs=[
+        ('pomatez_health_record',HEALTH_HINT+' body: weight(kg)/fatPercent(%); meal: name, carbs/protein/fat(g), kcal; exercise: activity,minutes,intensity,burned(kcal); goals: weight/kcal。',
+         {'entry':entry,'request_id':{'type':'string'}},['entry','request_id'],health_record),
+        ('pomatez_health_read','读取某天的餐次、测量、运动及过去61天汇总，省略日期为今天。',
+         {'day':{'type':'string'}},[],health_read),
+        ('pomatez_health_fill_meal','按原餐ID补缺失营养；碳蛋脂一起传克数，已有不同值会拒绝。',
+         {'record_id':{'type':'string'},'request_id':{'type':'string'},'nutrients':{'type':'object','additionalProperties':False,'properties':{k:numbers[k] for k in ('kcal','carbs','protein','fat')}}},
+         ['record_id','request_id','nutrients'],health_fill)]
+    for name, description, props, required, handler in health_specs:
+        ctx.register_tool(name=name, toolset='hermes-weixin',schema={'name':name,'description':description,'parameters':{'type':'object','properties':props,'required':required,'additionalProperties':False}},handler=safe(handler))
     ctx.register_system_prompt_section('pomatez-sleep', HINT, max_chars=1800)

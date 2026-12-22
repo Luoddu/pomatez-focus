@@ -7,6 +7,7 @@ import {
   FocusSession,
 } from "../session";
 import QuickTaskEntry from "./QuickTaskEntry";
+import { selectedFocusTask, RESEARCH_CONTEXT } from "../focusStart";
 import { QUADRANTS, clock, groupTasks, parseTitle } from "./shared";
 import { chipWindow } from "../chipWindow";
 import FarmField from "./FarmField";
@@ -22,6 +23,7 @@ type Move = (key: string, quadrant: FocusQuadrant, target?: string, after?: bool
 
 const GroupList = ({
   tasks,
+  creditSlots,
   selected,
   onSelect,
   onAdjust,
@@ -34,6 +36,7 @@ const GroupList = ({
   onMove,
   quadrant,
   onDragChange,
+  retainedIds, failedRetained, onFinishRetained,
   records,
   weights,
 }: {
@@ -50,6 +53,10 @@ const GroupList = ({
   onMove?: Move;
   quadrant: FocusQuadrant;
   onDragChange: (key: string) => void;
+  creditSlots: FocusTask[];
+  retainedIds?: Set<string>;
+  failedRetained?: Set<string>;
+  onFinishRetained?: (task:FocusTask)=>void;
   records: FocusSession[];
   weights?: TomatoWeights;
 }) => {
@@ -90,6 +97,7 @@ const GroupList = ({
         ).length;
         const complete = rawPlanned > 0 && rawDone >= rawPlanned;
         const taskId = group.tasks[0]?.taskId || "";
+        const retained = retainedIds?.has(taskId);
         const canAdjust =
           !!onAdjust &&
           !!taskId &&
@@ -133,20 +141,30 @@ const GroupList = ({
             }}
           >
             <div className="task-main">
-              <div className="task-name">
-                <TaskTitle
-                  taskKey={group.key}
-                  title={group.name}
-                  description={
-                    group.tasks.find((t) => t.description)?.description
-                  }
-                  drag={draggable ? {
-                    onStart: e => { dragRef.current={key:group.key,scope:boardScope!};e.dataTransfer.setData("application/x-pomatez-task",group.key);e.dataTransfer.effectAllowed="move";onDragChange(group.key); },
-                    onEnd: () => { dragRef.current=null;setLanding(null);onDragChange(""); }
-                  } : undefined}
-                />
-                {group.tasks.some((t) => t.quickTask) && (
-                  <small> · 待同步，可专注</small>
+              <div className={retained ? "retained-task-heading" : undefined}>
+                <div className="task-name">
+                  <TaskTitle
+                    taskKey={group.key}
+                    title={group.name}
+                    description={
+                      group.tasks.find((t) => t.description)?.description
+                    }
+                    drag={draggable ? {
+                      onStart: e => { dragRef.current={key:group.key,scope:boardScope!};e.dataTransfer.setData("application/x-pomatez-task",group.key);e.dataTransfer.effectAllowed="move";onDragChange(group.key); },
+                      onEnd: () => { dragRef.current=null;setLanding(null);onDragChange(""); }
+                    } : undefined}
+                  />
+                  {group.tasks.some((t) => t.quickTask) && (
+                    <small> · 待同步，可专注</small>
+                  )}
+                </div>
+                {retained && (
+                  <button type="button" className="retained-complete"
+                    aria-label={`完成任务 ${group.name}`}
+                    title={failedRetained?.has(taskId) ? "重试完成整个任务" : "完成整个任务"}
+                    disabled={timing} onClick={() => onFinishRetained?.(group.tasks[0])}>
+                    {failedRetained?.has(taskId) ? "重试" : "完成"}
+                  </button>
                 )}
               </div>
               <div className="chips">
@@ -169,7 +187,7 @@ const GroupList = ({
                         </span>
                       )}
                       {rows.slice(win.start, win.end).map((task) => {
-                        const partial=partialProgress(withTaskCredit(task,records));return (
+                        const partial=partialProgress(withTaskCredit(task,records,creditSlots));return (
                         <button
                           key={task.id}
                           className={`chip tone-${
@@ -215,7 +233,7 @@ const GroupList = ({
               </div>
             </div>
             <div className="task-side">
-              {canAdjust && hover === group.key && (
+              {canAdjust && (hover === group.key || (!planned && retainedIds?.has(taskId))) && (
                 <span className="adjust-btns">
                   <button
                     className="adjust-btn"
@@ -248,8 +266,7 @@ const GroupList = ({
                 title={`今日已收 ${formatEffective(done)} 个，共计划 ${formatEffective(planned)} 个`}
               >
                 <span className="hm-text">
-                  已收 {formatEffective(done)}/{formatEffective(planned)}
-                  {complete ? " ✓" : ""}
+                  {failedRetained?.has(taskId) ? "完成同步失败，可重试" : planned ? `已收 ${formatEffective(done)}/${formatEffective(planned)}${complete ? " ✓" : ""}` : "待办"}
                 </span>
                 <span className="cells">
                   {Array.from(
@@ -353,6 +370,7 @@ export default function QuadrantBoard({
   onMove,
   resumeFree,
   onResumeFree,
+  retainedIds, failedRetained, onFinishRetained,
   capture,
 }: {
   tasks: FocusTask[];
@@ -395,6 +413,9 @@ export default function QuadrantBoard({
   resumeFree?: FocusTask[];
   onResumeFree?:(task:FocusTask)=>void;
   capture?: React.ReactNode;
+  retainedIds?: Set<string>;
+  failedRetained?: Set<string>;
+  onFinishRetained?: (task:FocusTask)=>void;
 }) {
   const [adding, setAdding] = useState<FocusQuadrant | null>(null);
   const [projectTask, setProjectTask] = useState<FocusTask | null>(null);
@@ -403,7 +424,7 @@ export default function QuadrantBoard({
   const [overQuadrant, setOverQuadrant] = useState<FocusQuadrant | null>(null);
   const dragChange = (key: string) => { setDragging(key);if (!key) setOverQuadrant(null); };
   useEffect(() => { dragRef.current=null;dragChange(""); }, [boardScope]);
-  const selectedRow = tasks.find((t) => t.id === selected);
+  const selectedRow = selectedFocusTask(tasks, selected);
   const selectedTask = selectedRow ? selectedRow.title : "";
   // 象限缺失或无法识别的任务全部归入“不紧急不重要”
   const quadrantOf = (t: FocusTask) => t.quadrant || "unu";
@@ -415,7 +436,6 @@ export default function QuadrantBoard({
       {projectTask && (projectTask.sourceKey || "local") === boardScope && onTaskCategory && (
         <TaskCategoryEditor task={projectTask} onClose={() => setProjectTask(null)} onSave={onTaskCategory} />
       )}
-      {capture}
       <div className={`quadrants${dragging ? " is-dragging" : ""}`}>
         {rows.map((row) => {
           const rowLists = row.map((q) =>
@@ -467,8 +487,12 @@ export default function QuadrantBoard({
                     )}
                     <GroupList
                       records={records}
+                      retainedIds={retainedIds}
+                      failedRetained={failedRetained}
+                      onFinishRetained={onFinishRetained}
                       weights={weights}
                       tasks={list}
+                      creditSlots={tasks}
                       selected={selected}
                       onSelect={onSelect}
                       onAdjust={onAdjust}
@@ -490,6 +514,7 @@ export default function QuadrantBoard({
         })}
       </div>
       <FarmField
+        capture={capture}
         weights={weights}
         total={totalTomatoes}
         effectiveTotal={effectiveTotal}
@@ -547,12 +572,12 @@ export default function QuadrantBoard({
           onClick={onBegin}
         >
           <span className="begin-title">
-            {selectedTask ? "开始专注" : "开始自由专注"}
+            {selectedTask ? "开始专注" : RESEARCH_CONTEXT}
           </span>
           <span className="begin-sub">
             {selectedTask
               ? `已选：${selectedTask}`
-              : "自由番茄 · 无需选择任务"}
+              : "科研番茄"}
           </span>
         </button>
       </div>

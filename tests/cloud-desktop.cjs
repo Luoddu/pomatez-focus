@@ -137,7 +137,7 @@ app.whenReady().then(async () => {
         "document.querySelector('.start-focus-btn').click()"
       ).catch(() =>
         js(
-          "[...document.querySelectorAll('button')].find(b=>b.textContent.includes('开始自由专注')).click()"
+          "document.querySelector('.btn-begin').click()"
         )
       );
       await until(

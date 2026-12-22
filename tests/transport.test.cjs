@@ -7,7 +7,40 @@ const https=require('node:https'),http=require('node:http');
 const {harness,record}=require('./plan-fixture.cjs');
 const {readLedger}=require('../app/electron/build/focus/plan');
 const secret='private-token-body-route-message';
+test('list read resumes at the timed-out cursor and does not request the first page twice',async()=>{
+ const {client}=harness(),raw=client.request,seen=[];
+ client.request=async(method,route,...args)=>{
+   if(!route.includes('/plans/records?'))return raw(method,route,...args);
+   assert.equal(method,'GET');
+   const cursor=new URLSearchParams(route.split('?')[1]).get('page_token');seen.push(cursor);
+   if(!cursor)return {data:{items:[],has_more:true,page_token:'next'}};
+   if(seen.length===2)throw new FeishuTransportError({code:'CLIENT_TIMEOUT'},'GET',route);
+   return {data:{items:[],has_more:false}};
+ };
+ await client.history();assert.deepEqual(seen,[null,'next','next']);
+});
+test('failed final read after marking an extra slot is held for verification instead of replaying the batch',async()=>{
+ const {client,state}=harness(),raw=client.request,session=record(3000,{completedCount:2});let finalReads=0;
+ client.request=async(method,route,...args)=>{
+   if(method==='GET'&&route.includes('/plans/records?')&&state.plans[1].fields['已完成']){
+     finalReads++;throw new FeishuTransportError({code:'CLIENT_TIMEOUT'},'GET',route);
+   }
+   return raw(method,route,...args);
+ };
+ await assert.rejects(client.sync(session),/最终回读未能确认/);assert.equal(finalReads,2);
+ assert.equal(readLedger(state.plans[0].fields).entries.length,1);
+ assert.equal(state.plans[1].fields['已完成'],true);
+});
 function mock(action){const original=https.request;let calls=0;https.request=(opts,cb)=>{calls++;const req=new EventEmitter();req.write=()=>{};req.destroy=()=>queueMicrotask(()=>req.emit('error',Error(secret)));req.end=()=>queueMicrotask(()=>action(req,cb));return req};return {restore:()=>{https.request=original},calls:()=>calls};}
+test('batch_get timeout is a retryable read; other record POSTs remain ambiguous writes',async()=>{
+  const m=mock(req=>req.emit('timeout'));
+  try {
+    for(const [route,operation] of [['records/batch_get','GET'],['records/batch_create','POST']])
+      await assert.rejects(request('POST','bitable/v1/apps/demo/tables/plans/'+route,{}),
+        e=>e instanceof FeishuTransportError && e.method===operation && e.code==='CLIENT_TIMEOUT');
+    assert.equal(m.calls(),2);
+  } finally {m.restore();}
+});
 test('transport whitelist preserves actionable cause, method and safe category without leaking native text',async()=>{
  for(const code of ['ENOTFOUND','EAI_AGAIN','ECONNRESET','ETIMEDOUT','CERT_HAS_EXPIRED','ERR_TLS_CERT_ALTNAME_INVALID','EPROTO',secret]){
   const m=mock(req=>req.emit('error',Object.assign(Error(secret),{code})));

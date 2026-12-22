@@ -1,5 +1,6 @@
 import { PreferenceKey, preferenceJSON } from "./preferences";
 import { PROJECT_LABELS } from "./week";
+import { WEIGHT_CATEGORIES } from "./weights";
 
 const labels: Record<string,string> = {
   ...PROJECT_LABELS, unclassified:"未分类／自由番茄",
@@ -8,7 +9,7 @@ const labels: Record<string,string> = {
   mode:"浏览器干预挡位",cooldownMinutes:"冷静时间",autoRaise:"浏览时农场原屏幕置顶",
 };
 const modes: Record<string,string> = {mirror:"时间镜子",pause:"暂停挡",cooldown:"冷静挡",quota:"额度锁定挡"};
-const weightOrder=["research","delivery","longterm","software","personal","misc","unclassified"];
+const weightOrder: readonly string[] = WEIGHT_CATEGORIES;
 export function preferenceDifferences(key: PreferenceKey,values: any[]) {
   const field=(v:any,name:string)=>v && typeof v==="object" ? v[name] : undefined;
   const names=Array.from(new Set(values.flatMap(v=>v && typeof v==="object" ? Object.keys(v) : [])));

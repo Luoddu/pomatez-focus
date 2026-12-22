@@ -158,6 +158,27 @@ app.whenReady().then(async () => {
       js(`document.querySelectorAll('.journey-tomato').length===16`)
     );
     if (phase === "complete") {
+      const stripGeometry = () => js(`(() => {
+        const strip=document.querySelector('.journey-stages');
+        const last=strip.lastElementChild.getBoundingClientRect();
+        return {width:strip.clientWidth,content:strip.scrollWidth,
+          barHeight:strip.offsetHeight-strip.clientHeight,lastRight:last.right,end:strip.getBoundingClientRect().right};
+      })()`);
+      const sizeStrip = async width => {
+        await js(`document.querySelector('.journey-card').style.width='${width}px'`);
+        await wait(70);
+        return stripGeometry();
+      };
+      for(const width of [350,380,420,470,550,680,265,380]) {
+        const g=await sizeStrip(width);
+        if(width===265) {
+          assert.ok(g.content>g.width,JSON.stringify(g));
+        } else {
+          assert.ok(g.content===g.width && g.barHeight===0 && g.lastRight<=g.end+1,JSON.stringify(g));
+        }
+      }
+      await js("document.querySelector('.journey-card').style.removeProperty('width')");
+      checks.push('default 16-slot journey fits with no scrollbar gutter; narrowing and widening switches native overflow');
       const original=await plan(), p=structuredClone(original);
       p.stages=p.stages.slice(0,1); p.stages[0].slots=p.stages[0].slots.slice(0,2);
       const at=new Date(); at.setHours(8,0,0,0);
@@ -176,6 +197,47 @@ app.whenReady().then(async () => {
       await click('关闭旅程编辑');
       win.setSize(780,760); await wait(100);
       assert.ok(await js("document.querySelector('.journey-card').scrollWidth<=document.querySelector('.journey-card').clientWidth+1"));
+      const restLog = {version:2,scope:'synthetic',events:['gym','meal','nap'].map((kind,i)=>({
+        id:'size-'+kind,kind,startedAt:at.getTime()+i*1000,endedAt:at.getTime()+(i+1)*1000,
+        afterCount:6,presetKey:null
+      }))};
+      const seedRests = `;localStorage.setItem('pomatez-rest-log-v2:synthetic',${JSON.stringify(JSON.stringify(restLog))})`;
+      win.setMinimumSize(380,460);
+      win.setSize(420,845);
+      await wait(150);
+      let reference;
+      for (const count of [16,17,18,48]) {
+        await reload(source([{...records[1],task:{...records[1].task,projectType:'research'},completedCount:count}])+seedRests,false,count);
+        // The app restores its saved window bounds on reload. Measure the same sidebar each time.
+        win.webContents.debugger.attach('1.3');
+        await win.webContents.debugger.sendCommand('Emulation.setDeviceMetricsOverride',{
+          width:420,height:845,deviceScaleFactor:1,mobile:false
+        });
+        await until(()=>js('innerWidth===420'));
+        await wait(200);
+        const sizes = await js(`(() => {
+          const rect = s => document.querySelector(s).getBoundingClientRect();
+          return [rect('.journey-tomato svg').width,rect('.journey-rest-emoji').width,
+            parseFloat(getComputedStyle(document.querySelector('.journey-rest-emoji')).fontSize),
+            rect('.journey-rest-start svg').width,rect('.journey-rest-start').height];
+        })()`);
+        if (reference) assert.deepEqual(sizes,reference,'icon sizes changed at '+count+' slots');
+        reference=sizes;
+        if(count===18) {
+          assert.ok(sizes[0]<=18.1 && sizes[1]<=11.1 && sizes[2]<=11.1 && sizes[4]>=29.9);
+          const clip=await js(`(() => {const e=document.querySelector('.journey-card');e.scrollIntoView({block:'center'});
+            const r=e.getBoundingClientRect();return {x:Math.floor(r.x),y:Math.floor(r.y),width:Math.ceil(r.width),height:Math.ceil(r.height)};})()`);
+          fs.writeFileSync(path.join(root,'artifacts/journey-18-compact.png'),(await win.capturePage(clip,{stayHidden:true,stayAwake:true})).toPNG());
+        }
+        win.webContents.debugger.detach();
+      }
+      assert.ok(await js(`(() => {const strip=document.querySelector('.journey-stages'),card=strip.closest('.journey-card');
+        strip.scrollLeft=strip.scrollWidth;
+        return strip.scrollLeft>0 && card.scrollWidth<=card.clientWidth+1 &&
+          strip.querySelectorAll('.journey-tomato')[47].getBoundingClientRect().right<=strip.getBoundingClientRect().right+1;})()`));
+      await open(47);
+      await click('关闭旅程编辑');
+      checks.push('tomatoes, recorded rest emoji and header controls retain size at 16,17,18,48 slots; last record scrolls into view and opens');
       await reload(source([{...records[1],completedCount:1}]),false,2);
       assert.equal(await js("document.querySelectorAll('.journey-tomato[data-complete=true]').length"),1);
       assert.equal((await plan()).stages.flatMap(s=>s.slots).length,2);
@@ -188,6 +250,9 @@ app.whenReady().then(async () => {
         plannedSeconds:4500,elapsedSeconds:4500,acceptedSeconds:4500,completedCount:14,status:'saved',sync:'local'};
       const seedTime = snapshot => `localStorage.setItem(${JSON.stringify(key)},${JSON.stringify(JSON.stringify(p))});localStorage.setItem('pomatez-focus-v1',${JSON.stringify(JSON.stringify(snapshot))})`;
       await reload(seedTime({active:null,records:[rec]}),false,14);
+      assert.equal(await js("document.querySelectorAll('.journey-stage:not(:last-child) [data-rest-state=planned]').length"),0);
+      assert.ok(await js("document.querySelectorAll('.journey-stage:last-child [data-rest-state=planned]').length")>0);
+
       assert.equal(await js(`document.querySelector('.journey-stage:last-child .journey-time-corner').textContent.trim()`),'15');
       assert.equal(await js(`document.querySelector('.journey-stage:last-child .journey-time-corner').dataset.timeKind`),'actual');
       assert.equal(await js(`document.querySelector('.journey-stage:first-child .journey-time-corner').textContent.trim()`),'14');
@@ -372,7 +437,7 @@ app.whenReady().then(async () => {
         false
       );
       const shape = await js(
-        `(()=>{const a=document.querySelector('.scientific-rest .rest-card').getBoundingClientRect(),b=document.querySelector('.journey-card').getBoundingClientRect(),c=document.querySelector('.right-col').getBoundingClientRect();return {same:Math.abs(a.width-b.width)<1,left:Math.abs(a.left-b.left)<1,below:b.top<a.top,width:c.width,overflow:document.documentElement.scrollWidth>innerWidth}})()`
+        `(()=>{const a=document.querySelector('.rhythm-dashboard').getBoundingClientRect(),b=document.querySelector('.journey-card').getBoundingClientRect(),c=document.querySelector('.right-col').getBoundingClientRect();return {same:Math.abs(a.width-b.width)<1,left:Math.abs(a.left-b.left)<1,below:b.top<a.top,width:c.width,overflow:document.documentElement.scrollWidth>innerWidth}})()`
       );
       assert.ok(
         shape.same && shape.left && shape.below && !shape.overflow,

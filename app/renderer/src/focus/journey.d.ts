@@ -1,4 +1,5 @@
 import { FocusTask, FocusSession } from "./session";
+export function journeyRecordSourceMatches(record: FocusSession, scope: string): boolean;
 export type JourneyTask = {
   source: "local" | "feishu";
   key: string;
@@ -165,4 +166,5 @@ export function applyJourneyTemplate(
   active?: FocusSession | null
 ): Journey;
 
+export function occupiedRestStages(plan: Journey, done: Record<string, FocusSession>, active: FocusSession | null | undefined, rests: ReadonlyArray<{startedAt: number; afterCount: number}>): Set<string>;
 export function journeySlotTimes(plan: Journey, records: FocusSession[], active?: FocusSession | null): Record<string, {start?: number; end?: number}>;

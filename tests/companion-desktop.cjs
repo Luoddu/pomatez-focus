@@ -218,11 +218,11 @@ app.whenReady().then(async () => {
     checks.push("research first/red and overall gold");
     assert.equal(
       await js(
-        "document.querySelectorAll('.hm-holiday').length>0 && document.querySelectorAll('.hm-makeup').length>0"
+        "document.querySelectorAll('.hm-holiday').length>0 && document.querySelectorAll('.hm-makeup').length===0"
       ),
       true
     );
-    checks.push("calendar holiday and makeup distinguish");
+    checks.push("calendar highlights holidays and leaves makeup days undecorated");
     // Failed upload keeps the locally saved note and waits for an explicit retry.
     assert.equal(
       await js("document.querySelector('.farm-companion')===null"),

@@ -1,5 +1,5 @@
 export class FeishuRequestError extends Error {
-  constructor(public readonly code: number, status: number | undefined, method: string) {
+  constructor(public readonly code: number, status: number | undefined, public readonly method: string) {
     const operation = method === "GET" ? "读取" : "写入";
     super(code === 1254607
       ? `飞书数据暂未就绪（${operation}，HTTP ${status}，代码 ${code}），云端可能仍在处理前一次修改。本机记录已保留，可稍后手动同步。`
@@ -29,7 +29,7 @@ const transportReasons: Record<string, string> = {
 };
 export class FeishuTransportError extends Error {
   readonly code: string;
-  constructor(error: unknown, method: string, route: string) {
+  constructor(error: unknown, public readonly method: string, route: string) {
     const raw = (error as any)?.code;
     const code = typeof raw === "string" && Object.prototype.hasOwnProperty.call(transportReasons, raw)
       ? raw : "UNKNOWN_TRANSPORT";
@@ -43,6 +43,15 @@ export class FeishuTransportError extends Error {
     this.name = "FeishuTransportError";
     this.code = code;
     Object.setPrototypeOf(this, new.target.prototype);
+  }
+}
+
+export async function readListPage<T>(read: () => Promise<T>): Promise<T> {
+  try { return await read(); }
+  catch (error) {
+    if (!(error instanceof FeishuTransportError) || error.method !== "GET" ||
+        !["CLIENT_TIMEOUT","ETIMEDOUT","ECONNRESET","EAI_AGAIN","ENOTFOUND","ENETUNREACH","EHOSTUNREACH","RESPONSE_INTERRUPTED"].includes(error.code)) throw error;
+    return read();
   }
 }
 

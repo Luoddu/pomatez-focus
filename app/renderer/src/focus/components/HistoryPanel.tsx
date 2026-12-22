@@ -1,10 +1,13 @@
+import FarmShare from "./FarmShare";
+import { useGoalPopover } from "./useGoalPopover";
 import ResearchGoal from "./ResearchGoal";
+import { loadResearchGoals } from "../research";
 import HarvestSync, { HarvestProgress } from "./HarvestSync";
 import TodayJourney, { JourneyControls } from "./TodayJourney";
 import ScientificRest, { RestState } from "./ScientificRest";
 import SleepPanel from "./SleepPanel";
 import { companionGreeting } from "../wellbeing.js";
-import React, { useEffect, useRef, useState } from "react";
+import React, { useEffect, useLayoutEffect, useRef, useState } from "react";
 import { createPortal } from "react-dom";
 import {
   FocusSession,
@@ -19,6 +22,8 @@ import {
   PROJECT_TONES,
   tomatoCategoryLabel,
   harvestTier,
+  beijingWeekStart,
+  beijingMonthStart,
   crossedFlags,
 } from "../week";
 import {
@@ -39,6 +44,7 @@ import {
   parseTitle,
   recordTime,
 } from "./shared";
+import { useCalendarNotes } from "../useCalendarNotes";
 import HeatmapCalendar from "./HeatmapCalendar";
 import ManualEntry from "./ManualEntry";
 import ManualEntryDialog from "./ManualEntryDialog";
@@ -54,6 +60,32 @@ import {
   hasDiscountedRecords,
 } from "../weights";
 import type { TomatoWeights } from "../weights";
+
+function countSize(value: string) {
+  return { "--digit-ems": Math.max(1, value.length * .58) } as React.CSSProperties;
+}
+
+function researchInk(count: string) {
+  // Compress the count range so weekly and lifetime totals share one legible red scale.
+  const depth = Math.min(100, 100 * Math.log1p(Number(count)) / Math.log1p(1000));
+  return `color-mix(in srgb, #c86c5c, #a13229 ${depth}%)`;
+}
+
+function OverviewRatio({ part, total, label }: { part: string; total: string; label: string }) {
+  const ref = useRef<HTMLDivElement>(null);
+  useLayoutEffect(() => {
+    const row = ref.current;
+    if (!row) return;
+    // Measure the two nonshrinking runs in em. CSS can then fit the same
+    // digits to the available column on resize and in the share snapshot.
+    const width = Array.from(row.children).reduce((sum, child) => sum + child.getBoundingClientRect().width, 0);
+    const size = parseFloat(getComputedStyle(row).fontSize);
+    if (width > 0 && size > 0) row.style.setProperty("--ratio-ems", String(width / size));
+  }, [part, total]);
+  return <div ref={ref} className="metric-ratio" aria-label={label}>
+    <b style={{ color: researchInk(part) }}>{part}</b><em><i aria-hidden="true">/</i>{total}</em>
+  </div>;
+}
 
 const WEEK_CHARS = "日一二三四五六";
 const dayLabel = (value: number) => {
@@ -81,7 +113,7 @@ const TODAY_INVITES = [
   "小种子已备好，点下开始就会发芽 🌱",
   "农夫不忙，田里慌，来种一颗吧 🍅",
   "今天的第一垄地，等你来翻 ✨",
-  "泡杯茶，点「开始自由专注」，番茄自己长 🍵",
+  "泡杯茶，点「整理科研上下文」，番茄自己长 🍵",
   "空田不丢人，种下就赢了 🌻",
   "蝴蝶都来了，就差你的第一颗番茄 🦋",
   "攒番茄的好天气，别浪费啦 ☀️",
@@ -103,6 +135,7 @@ const todayInvite = () => {
 const syncInfo = (
   record: FocusSession
 ): { cls: string; text: string } => {
+  if (record.cloudRowMissing) return {cls:"is-local",text:"云端未查到原行 · 本机留存"};
   if (record.cloudSynced)
     return { cls: "is-synced", text: "已共享到飞书" };
   if (record.sync === "synced")
@@ -151,6 +184,7 @@ const PencilIcon = () => (
 export default function HistoryPanel({
   records,
   pendingCount,
+  queueCount, queueError, queueDetails,
   canSync,
   syncBusy,
   syncProgress = null,
@@ -186,6 +220,9 @@ export default function HistoryPanel({
   records: FocusSession[];
   weights?: TomatoWeights;
   pendingCount: number;
+  queueCount: number;
+  queueError: boolean;
+  queueDetails: React.ReactNode;
   canSync: boolean;
   syncBusy: boolean;
   syncProgress?: HarvestProgress | null;
@@ -217,6 +254,9 @@ export default function HistoryPanel({
   restState: RestState;
   journey: JourneyControls;
 }) {
+  const [queueOpen, setQueueOpen] = useState(false);
+  const hasQueueDetails = queueCount > 0 || queueError;
+  useEffect(() => { if (!hasQueueDetails) setQueueOpen(false); }, [hasQueueDetails]);
   const [entryOpen, setEntryOpen] = useState(false);
   const [editRecord, setEditRecord] = useState<FocusSession | null>(
     null
@@ -253,14 +293,32 @@ export default function HistoryPanel({
   }, [colorMenu]);
   // 周目标：覆盖表（仅按周键），chip 显示本周已收/目标，悬浮开弹窗仅改本周
   const [goals, setGoals] = useState(loadWeekGoals);
-  useEffect(()=>{const reload=()=>setGoals(loadWeekGoals());window.addEventListener("pomatez:preferences-changed",reload);return ()=>window.removeEventListener("pomatez:preferences-changed",reload);},[]);
-  const [goalOpen, setGoalOpen] = useState(false);
+  const [researchGoals, setResearchGoals] = useState(loadResearchGoals);
+  const { notes, noteError } = useCalendarNotes();
+  const [calendarNow, setCalendarNow] = useState(Date.now);
+  useEffect(() => {
+    const refresh = () => setCalendarNow(Date.now());
+    refresh();
+    const timer = setInterval(refresh, 60000);
+    window.addEventListener("focus", refresh);
+    return () => { clearInterval(timer); window.removeEventListener("focus", refresh); };
+  }, [records]);
+  useEffect(()=>{const reload=()=>{setGoals(loadWeekGoals());setResearchGoals(loadResearchGoals());};window.addEventListener("pomatez:preferences-changed",reload);return ()=>window.removeEventListener("pomatez:preferences-changed",reload);},[]);
+  const modeKey = "pomatez-focus-calendar-view-v1";
+  const [researchOnly, setResearchOnly] = useState(() => {
+    try { return localStorage.getItem(modeKey) === "research"; } catch { return false; }
+  });
+  const selectCalendar = (onlyResearch: boolean) => {
+    setResearchOnly(onlyResearch);
+    try { localStorage.setItem(modeKey, onlyResearch ? "research" : "all"); } catch { /* Current session still switches. */ }
+  };
   const [goalInput, setGoalInput] = useState("");
   const [goalError, setGoalError] = useState("");
   const weekTotal = effectiveWeekCount(records, Date.now(), weights);
   // Compare values, not prop identity: an equivalent settings object is no change.
   const weightsKey = JSON.stringify({ ...DEFAULT_WEIGHTS, ...weights });
   const currentGoal = goals[weekKeyOf(Date.now())] ?? WEEK_GOAL_DEFAULT;
+  const goalEditor = useGoalPopover(() => { setGoalInput(String(currentGoal)); setGoalError(""); });
   const weekMet = goalMet(weekTotal, currentGoal);
   // 达成庆祝只在「本会话内由未达成变成达成」时触发一次；
   // 挂载基线已达成（历史达成/重开 App）不重复播报
@@ -288,23 +346,26 @@ export default function HistoryPanel({
       return;
     }
     setGoals(saveWeekGoal(Date.now(), value));
+    goalEditor.close();
     setGoalError("");
   };
   const todayRecords = records.filter(
     (r) =>
       new Date(r.startedAt).toDateString() === new Date().toDateString()
   );
-  const sum = (
-    list: FocusSession[],
-    pick: (r: FocusSession) => number
-  ) => list.reduce((total, r) => total + (pick(r) || 0), 0);
+  const completedTotal = (list: FocusSession[]) =>
+    list.reduce((total, record) => total + (record.completedCount ?? 0), 0);
   // 保存番茄后概览数字 count-up 滚动到新值（纯展示层，减动效时跳变）
   const shownTodayTomatoes = useCountUp(
-    sum(todayRecords, (r) => r.completedCount || 0)
+    completedTotal(todayRecords)
   );
-  const shownTodaySeconds = useCountUp(
-    sum(todayRecords, (r) => r.acceptedSeconds || 0)
-  );
+  const saved = records.filter(r => r.status === "saved");
+  const research = saved.filter(r => recordCategory(r) === "research");
+  const researchSince = (start: number) => formatEffective(effectiveCount(
+    research.filter(r => r.startedAt >= start && r.startedAt <= calendarNow), weights
+  ));
+  const weeklyResearch = researchSince(beijingWeekStart(calendarNow));
+  const monthlyResearch = researchSince(beijingMonthStart(calendarNow));
   // The existing count-up hook interpolates integers; effective values must not round up.
   const shownWeekTotal = formatEffective(weekTotal);
   const todayEffective = effectiveCount(todayRecords, weights);
@@ -325,18 +386,9 @@ export default function HistoryPanel({
     const top = crossed[crossed.length - 1];
     onMilestone?.(top);
   }, [totalTomatoes, weightsKey, onMilestone]);
-  const stats: {
-    label: string;
-    value: string;
-    tier?: string;
-  }[] = [
-    {
-      label: "今日番茄",
-      value: todayDiscounted ? formatEffective(todayEffective) : String(shownTodayTomatoes),
-      tier: todayTier,
-    },
-    { label: "今日专注时长", value: durationText(shownTodaySeconds) },
-  ];
+  const todayCount = todayDiscounted ? formatEffective(todayEffective) : String(shownTodayTomatoes);
+  const researchCount = String(completedTotal(research));
+  const savedCount = String(completedTotal(saved));
   const groups = records
     .slice()
     .sort((a, b) => b.startedAt - a.startedAt)
@@ -351,12 +403,154 @@ export default function HistoryPanel({
   const todayKey = dayLabel(Date.now());
   if (!groups.length || groups[0].date !== todayKey)
     groups.unshift({ date: todayKey, records: [] });
+  const renderRecords = (items: FocusSession[], interactive = false) => (
+    <ul className="record-list">
+      {items.map((r) => {
+        return (
+          <li
+            className="record"
+            key={r.id}
+            tabIndex={interactive && onRecolor ? 0 : undefined}
+            aria-label={
+              interactive && onRecolor
+                ? "专注记录，右键更改番茄分类"
+                : undefined
+            }
+            onContextMenu={(e) => {
+              if (!interactive || !onRecolor) return;
+              e.preventDefault();
+              setColorError("");
+              setColorMenu({
+                id: r.id,
+                x: Math.max(
+                  8,
+                  Math.min(
+                    e.clientX,
+                    window.innerWidth - 224
+                  )
+                ),
+                y: Math.max(
+                  8,
+                  Math.min(
+                    e.clientY,
+                    window.innerHeight - 325
+                  )
+                ),
+              });
+            }}
+            onKeyDown={(e) => {
+              if (
+                !interactive || !onRecolor ||
+                !(
+                  e.key === "ContextMenu" ||
+                  (e.shiftKey && e.key === "F10")
+                )
+              )
+                return;
+              e.preventDefault();
+              const rect =
+                e.currentTarget.getBoundingClientRect();
+              setColorError("");
+              setColorMenu({
+                id: r.id,
+                x: Math.min(
+                  rect.left,
+                  window.innerWidth - 224
+                ),
+                y: Math.max(
+                  8,
+                  Math.min(
+                    rect.bottom,
+                    window.innerHeight - 325
+                  )
+                ),
+              });
+            }}
+          >
+            <span
+              className={`r-icon${
+                isSpikyMood(r.mood) ? " spiky" : ""
+              }`}
+              title={`${
+                r.colorOverride
+                  ? `手动分类：${
+                      PROJECT_LABELS[r.colorOverride]
+                    }`
+                  : tomatoCategoryLabel(r.task)
+              }${
+                r.mood != null
+                  ? ` · 本次感受：${moodLabel(r.mood)}`
+                  : ""
+              }`}
+            >
+              <LogoIcon
+                size={14}
+                tone={tomatoRecordTone(r)}
+                spiky={isSpikyMood(r.mood)}
+              />
+            </span>
+            <div className="r-main">
+              <div className="r-line1">
+                <span className="r-time">
+                  {recordTime(r.startedAt)} —{" "}
+                  {r.endedAt ? recordTime(r.endedAt) : ""}
+                </span>
+                <span className="r-task">
+                  {parseTitle(r.task.title).name}
+                </span>
+                <span className="r-dur">
+                  {durationText(r.acceptedSeconds || 0)}
+                </span>
+              </div>
+              <div className="r-sub">
+                {hasDiscountedRecords([r], weights) ? "有效" : "完成"} {formatEffective(effectiveCount([r], weights))} 个 ·{" "}
+                <SyncBadge record={r} />
+                {interactive && onEdit && (
+                  <button
+                    className="btn-text record-edit"
+                    aria-label={`修改记录 ${r.id}`}
+                    title="修改这条记录"
+                    disabled={lockedIds.includes(r.id)}
+                    onClick={() => {
+                      setEntryOpen(false);
+                      setEditRecord(r);
+                    }}
+                  >
+                    <PencilIcon />
+                    {editingIds.includes(r.id)
+                      ? "修改 · 待同步"
+                      : "修改"}
+                  </button>
+                )}
+                {interactive && onAppend && appendSource &&
+                  r.task.source === "feishu" &&
+                  r.task.sourceKey === appendSource &&
+                  r.task.taskId &&
+                  !r.task.taskId.startsWith("quick-") &&
+                  !r.task.quickTask && r.task.kind !== "free" && (
+                  <button
+                    className="adjust-btn record-append"
+                    aria-label={`增加番茄：${parseTitle(r.task.title).name}`}
+                    title="为这项任务增加一个今日番茄"
+                    onClick={() => onAppend(r.task)}
+                  >
+                    ＋
+                  </button>
+                )}
+              </div>
+            </div>
+          </li>
+        );
+      })}
+    </ul>
+  );
   return (
     <div className="right-col">
       <div className="side-section overview-section">
         <div className="side-title">
           概览
           <span className="side-title-actions">
+            <FarmShare />
             {onOpenStats && (
               <button
                 className="btn-text overview-action"
@@ -422,18 +616,22 @@ export default function HistoryPanel({
           />
         </div>
         <div className="stat-grid">
-          {stats.map(({ label, value, tier }) => (
-            <div className="card stat" key={label} data-stat={label}>
-              <strong
-                key={tier || "base"}
-                className={value.length > 6 ? "long" : ""}
-                data-tier={tier || undefined}
-              >
-                {value}
-              </strong>
-              <span>{label === "今日番茄" && todayDiscounted ? "有效番茄" : label}</span>
+          <div className="card stat overview-metrics" role="group" aria-label="番茄概览">
+            <div className="overview-metric" data-stat="今日番茄" title={todayDiscounted ? "按有效番茄比例折算" : undefined}>
+              <strong style={countSize(todayCount)} data-tier={todayTier || undefined}>{todayCount}</strong>
+              <span className="metric-caption">今日番茄</span>
             </div>
-          ))}
+            {([["本周科研番茄", weeklyResearch], ["本月科研番茄", monthlyResearch]] as const).map(([label, count]) => (
+              <div className="overview-metric" key={label} data-stat={label}>
+                <strong style={{ ...countSize(count), color: researchInk(count) }}>{count}</strong>
+                <span className="metric-caption">{label}</span>
+              </div>
+            ))}
+            <div className="overview-metric" data-stat="科研番茄 / 总番茄" title={researchCount + " / " + savedCount}>
+              <OverviewRatio part={researchCount} total={savedCount} label={"科研番茄 / 总番茄 " + researchCount + " / " + savedCount} />
+              <span className="metric-caption">科研番茄 / 总番茄</span>
+            </div>
+          </div>
           <TodayJourney records={records} weights={weights} tasks={tasks} controls={journey} />
         </div>
 
@@ -441,28 +639,27 @@ export default function HistoryPanel({
       <div className="rest-calendar-group">
       <div className="rhythm-dashboard">
         <ScientificRest state={restState} compact />
-        <SleepPanel />
+        <SleepPanel notes={notes} />
       </div>
       <div className="side-section calendar-section">
         <div className="side-title research-goals-title">
           番茄月历
-          <ResearchGoal records={records} weights={weights} />
-          <span
-            className="weekgoal"
-            onMouseEnter={() => {
-              setGoalInput(String(currentGoal));
-              setGoalError("");
-              setGoalOpen(true);
-            }}
-            onMouseLeave={() => {
-              setGoalOpen(false);
-              setGoalError("");
-            }}
-          >
+          <ResearchGoal records={records} weights={weights} goals={researchGoals} onGoals={setResearchGoals}
+            selected={researchOnly} onSelect={()=>selectCalendar(true)} now={calendarNow} />
+          <span className="weekgoal" {...goalEditor.bindings}>
             <button
               type="button"
               className={`weekgoal-chip${weekMet ? " met" : ""}`}
-              aria-label="周目标，悬浮设置"
+              aria-label="查看全部番茄月历"
+              aria-pressed={!researchOnly}
+              aria-expanded={goalEditor.open}
+              aria-describedby="total-goal-help"
+              onClick={() => { selectCalendar(false); goalEditor.close(); }}
+              onKeyDown={e => {
+                if (e.key === "ArrowDown") {
+                  e.preventDefault(); goalEditor.show();
+                }
+              }}
             >
               <span
                 className="wg-fill"
@@ -487,7 +684,8 @@ export default function HistoryPanel({
                 <span className="wg-goal">{currentGoal}</span>
               </span>
             </button>
-            {goalOpen && (
+            <span id="total-goal-help" hidden>点击查看全部番茄；悬停或按 ↓ 设置周目标</span>
+            {goalEditor.open && (
               <div
                 className="weekgoal-pop"
                 role="dialog"
@@ -527,7 +725,12 @@ export default function HistoryPanel({
             )}
           </span>
         </div>
-        <HeatmapCalendar records={records} goals={goals} weights={weights} />
+        <HeatmapCalendar notes={notes} noteError={noteError} records={records} goals={researchOnly ? researchGoals : goals} weights={weights} researchOnly={researchOnly} now={calendarNow}
+          renderDayRecords={(day, researchItems) => {
+            const selected = groups.find(group => group.date === dayLabel(day.getTime()));
+            const items = researchItems ? [...researchItems].sort((a,b)=>b.startedAt-a.startedAt) : selected?.records;
+            return items?.length ? renderRecords(items) : <p className="record-invite">{researchOnly ? "当天没有科研记录" : "当天没有专注记录"}</p>;
+          }} />
       </div>
       </div>
       <div className="side-section records-section">
@@ -535,6 +738,10 @@ export default function HistoryPanel({
           专注积累
           <span className="side-title-actions">
             <HarvestSync progress={syncProgress} />
+            {hasQueueDetails && <button type="button" className="btn-text" aria-label="同步队列"
+              aria-haspopup="dialog" title="查看待同步事项与处理详情" onClick={() => setQueueOpen(true)}>
+              {queueError ? "待处理" : "队列"}{queueCount > 0 && `·${queueCount}`}
+            </button>}
             <button
               className="btn-text"
               onClick={() => setEntryOpen((open) => !open)}
@@ -564,6 +771,9 @@ export default function HistoryPanel({
             */}
           </span>
         </div>
+        {queueOpen && hasQueueDetails && <ManualEntryDialog title="同步队列" onClose={() => setQueueOpen(false)}>
+          {queueDetails}
+        </ManualEntryDialog>}
         {entryOpen && (
           <ManualEntryDialog title="补记专注" onClose={()=>setEntryOpen(false)}>
           <ManualEntry
@@ -681,145 +891,7 @@ export default function HistoryPanel({
                 ) : group.records.length === 0 ? (
                   <p className="record-invite">{todayInvite()}</p>
                 ) : (
-                  <ul className="record-list">
-                    {group.records.map((r) => {
-                      return (
-                        <li
-                          className="record"
-                          key={r.id}
-                          tabIndex={onRecolor ? 0 : undefined}
-                          aria-label={
-                            onRecolor
-                              ? "专注记录，右键更改番茄分类"
-                              : undefined
-                          }
-                          onContextMenu={(e) => {
-                            if (!onRecolor) return;
-                            e.preventDefault();
-                            setColorError("");
-                            setColorMenu({
-                              id: r.id,
-                              x: Math.max(
-                                8,
-                                Math.min(
-                                  e.clientX,
-                                  window.innerWidth - 224
-                                )
-                              ),
-                              y: Math.max(
-                                8,
-                                Math.min(
-                                  e.clientY,
-                                  window.innerHeight - 325
-                                )
-                              ),
-                            });
-                          }}
-                          onKeyDown={(e) => {
-                            if (
-                              !onRecolor ||
-                              !(
-                                e.key === "ContextMenu" ||
-                                (e.shiftKey && e.key === "F10")
-                              )
-                            )
-                              return;
-                            e.preventDefault();
-                            const rect =
-                              e.currentTarget.getBoundingClientRect();
-                            setColorError("");
-                            setColorMenu({
-                              id: r.id,
-                              x: Math.min(
-                                rect.left,
-                                window.innerWidth - 224
-                              ),
-                              y: Math.max(
-                                8,
-                                Math.min(
-                                  rect.bottom,
-                                  window.innerHeight - 325
-                                )
-                              ),
-                            });
-                          }}
-                        >
-                          <span
-                            className={`r-icon${
-                              isSpikyMood(r.mood) ? " spiky" : ""
-                            }`}
-                            title={`${
-                              r.colorOverride
-                                ? `手动分类：${
-                                    PROJECT_LABELS[r.colorOverride]
-                                  }`
-                                : tomatoCategoryLabel(r.task)
-                            }${
-                              r.mood != null
-                                ? ` · 本次感受：${moodLabel(r.mood)}`
-                                : ""
-                            }`}
-                          >
-                            <LogoIcon
-                              size={14}
-                              tone={tomatoRecordTone(r)}
-                              spiky={isSpikyMood(r.mood)}
-                            />
-                          </span>
-                          <div className="r-main">
-                            <div className="r-line1">
-                              <span className="r-time">
-                                {recordTime(r.startedAt)} —{" "}
-                                {r.endedAt ? recordTime(r.endedAt) : ""}
-                              </span>
-                              <span className="r-task">
-                                {parseTitle(r.task.title).name}
-                              </span>
-                              <span className="r-dur">
-                                {durationText(r.acceptedSeconds || 0)}
-                              </span>
-                            </div>
-                            <div className="r-sub">
-                              {hasDiscountedRecords([r], weights) ? "有效" : "完成"} {formatEffective(effectiveCount([r], weights))} 个 ·{" "}
-                              <SyncBadge record={r} />
-                              {onEdit && (
-                                <button
-                                  className="btn-text record-edit"
-                                  aria-label={`修改记录 ${r.id}`}
-                                  title="修改这条记录"
-                                  disabled={lockedIds.includes(r.id)}
-                                  onClick={() => {
-                                    setEntryOpen(false);
-                                    setEditRecord(r);
-                                  }}
-                                >
-                                  <PencilIcon />
-                                  {editingIds.includes(r.id)
-                                    ? "修改 · 待同步"
-                                    : "修改"}
-                                </button>
-                              )}
-                              {onAppend && appendSource &&
-                                r.task.source === "feishu" &&
-                                r.task.sourceKey === appendSource &&
-                                r.task.taskId &&
-                                !r.task.taskId.startsWith("quick-") &&
-                                !r.task.quickTask && r.task.kind !== "free" && (
-                                <button
-                                  className="adjust-btn record-append"
-                                  aria-label={`增加番茄：${parseTitle(r.task.title).name}`}
-                                  title="为这项任务增加一个今日番茄"
-                                  onClick={() => onAppend(r.task)}
-                                >
-                                  ＋
-                                </button>
-                              )}
-                            </div>
-                          </div>
-                        </li>
-                      );
-                    })}
-                  </ul>
+                  renderRecords(group.records, true)
                 )}
               </section>
             ))}

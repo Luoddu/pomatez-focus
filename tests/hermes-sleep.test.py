@@ -31,6 +31,20 @@ class SleepBridgeTest(unittest.TestCase):
             for key,value in [('HERMES_SESSION_USER_ID','other'),('HERMES_SESSION_PLATFORM','cli'),('HERMES_SESSION_CHAT_TYPE','group'),('HERMES_CRON_SESSION','1')]:
                 with patch.dict(values,{key:value}):
                     with self.assertRaises(ValueError):self.authorize()
+    def test_health_tools_route_only_owner_requests(self):
+        calls=[]
+        plugin.call=lambda q,health=False: calls.append((q,health)) or {'ok':True}
+        key=str(uuid.uuid4())
+        p={'request_id':key,'entry':{'kind':'meal','at':'2026-01-01T12:00:00+08:00','name':'fixture'}}
+        plugin.health_record(p);plugin.health_record(p);plugin.health_read({'day':'2026-01-01'})
+        plugin.health_fill({'request_id':str(uuid.uuid4()),'record_id':key,'nutrients':{'carbs':3,'protein':1,'fat':2}})
+        self.assertEqual(calls[0],calls[1]);self.assertTrue(all(h and q['scope']=='health' for q,h in calls))
+        self.assertEqual([q['op'] for q,h in calls],['record','record','read','fill_meal'])
+        def denied():raise ValueError('denied')
+        plugin.authorize=denied
+        for op in (plugin.health_record,plugin.health_fill,plugin.health_read):
+            with self.assertRaises(ValueError):op({})
+        self.assertEqual(len(calls),4)
     def test_kernel_lock_crash_recovery(self):
         lock=Path(self.temp.name)/'crash.lock'
         script="import importlib.util,os,sys;from pathlib import Path;s=importlib.util.spec_from_file_location('p',sys.argv[1]);p=importlib.util.module_from_spec(s);s.loader.exec_module(p);c=p.request_lock(Path(sys.argv[2]));c.__enter__();print('locked',flush=True);sys.stdin.readline();os._exit(7)"
@@ -70,7 +84,8 @@ class SleepBridgeTest(unittest.TestCase):
         class Context:
             def register_tool(self,**kw):tools.append(kw)
             def register_system_prompt_section(self,*a,**kw):pass
-        plugin.register(Context());self.assertEqual(len(tools),4)
+        plugin.register(Context());self.assertEqual(len(tools),7)
+        self.assertEqual({t['name'] for t in tools if 'health' in t['name']},{'pomatez_health_record','pomatez_health_fill_meal','pomatez_health_read'})
         for item in tools:self.assertEqual(item['toolset'],'hermes-weixin');self.assertFalse(item['schema']['parameters']['additionalProperties'])
     def test_missing_time_never_uses_tool_clock(self):
         plugin.call=lambda q:self.fail('must not write or read without timestamp')

@@ -318,6 +318,27 @@ export default function ScientificRest({
             </svg>
           </button>
         </span>
+        {view === "quota" && (
+          <button
+                  className="btn-text rest-policy-gear"
+                  aria-label="设置策略"
+                  title="设置策略"
+                  onClick={() => {
+                    setDraft(String(state.settings.quotaMinutes));
+                    setDraftGoal(String(state.settings.pomodoroGoal));
+                    const fractional=!Number.isInteger(state.settings.reminderMinutes);setReminderUnit(fractional?"seconds":"minutes");
+                    setDraftReminder(String(fractional?Math.round(state.settings.reminderMinutes*60):state.settings.reminderMinutes));setDraftRelease(String(lock?.plannedReleaseMinutes||15));
+                    setError("");
+                    setView("settings");
+                  }}
+                >
+                  <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.7" aria-hidden="true">
+                    <path strokeLinejoin="round" d="m10 3-.6 2.1-2 .9-2-.6-2 3.3L5 10.3v2.9l-1.6 1.6 2 3.4 2.1-.6 2 .9.5 2.1h4l.6-2.1 2-.9 2 .6 2-3.4-1.6-1.6v-2.9l1.6-1.6-2-3.3-2.1.6-2-.9L14 3z"/>
+                    <circle cx="12" cy="12" r="3"/>
+                  </svg>
+                  <span className="rest-gear-label">设置策略</span>
+                </button>
+        )}
         {view !== "quota" && (
           <button
             className="btn-text rest-back"
@@ -395,9 +416,10 @@ export default function ScientificRest({
               </div>
             </div>
             <div className="rest-controls">
-              <label className="rest-supervise">
-                开启督促
+              <label className="rest-supervise" title="开启督促">
+                {!compact && "开启督促"}
                 <input
+                  aria-label="开启督促"
                   type="checkbox"
                   checked={lock?.strict?true:lock?.enabled?!lock.releasing:state.settings.supervise}
                   disabled={busy||!!lock?.lockedForChanges}
@@ -409,8 +431,8 @@ export default function ScientificRest({
                   }
                 />
               </label>
-              <div className="rest-links">
-                {!compact && <button
+              {!compact && <div className="rest-links">
+                <button
                   className="btn-text rest-stat-link"
                   onClick={() => {
                     setView("stats");
@@ -418,21 +440,8 @@ export default function ScientificRest({
                   }}
                 >
                   查看统计
-                </button>}
-                <button
-                  className="btn-text"
-                  onClick={() => {
-                    setDraft(String(state.settings.quotaMinutes));
-                    setDraftGoal(String(state.settings.pomodoroGoal));
-                    const fractional=!Number.isInteger(state.settings.reminderMinutes);setReminderUnit(fractional?"seconds":"minutes");
-                    setDraftReminder(String(fractional?Math.round(state.settings.reminderMinutes*60):state.settings.reminderMinutes));setDraftRelease(String(lock?.plannedReleaseMinutes||15));
-                    setError("");
-                    setView("settings");
-                  }}
-                >
-                  设置策略
                 </button>
-              </div>
+              </div>}
               {!compact&&lock?.enabled&&<div className="daily-focus-summary" role="status">
                 <span>每日锁 · 今日 {lock.count===null?"待确认":lock.count}/{lock.goal}</span>
                 <small>{!state.browserControl?.focusLockCapable?"更新配套后生效":lock.quotaSpent?"今日额度已用完":lock.releasing?(lock.strict?"按实际使用累计 · 每天合计15分钟":`放行至 ${time(lock.until)}`):lock.reached?"已达标，可使用剩余额度":"未达标，督促已锁定"}</small>

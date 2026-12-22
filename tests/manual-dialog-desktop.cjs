@@ -22,7 +22,7 @@ for(const [width,height] of [[1080,1600],[1440,900],[480,800]]){
  // Inspect the painted hit target, not merely DOM presence or z-index values.
  await js("document.querySelector('#manual-category').click()");await wait(60);
  const hit=await js(`(()=>{const menu=document.querySelector('.category-options'),r=menu.getBoundingClientRect();return {bounded:r.left>=0&&r.top>=0&&r.right<=innerWidth&&r.bottom<=innerHeight,options:[...menu.querySelectorAll('[role=option]')].map(e=>{const b=e.getBoundingClientRect(),target=document.elementFromPoint(b.x+b.width/2,b.y+b.height/2);return {text:e.textContent,front:e.contains(target)};})};})()`);
- assert.equal(hit.bounded,true,`${width} menu remains within viewport`);assert.equal(hit.options.length,7);assert.ok(hit.options.every(e=>e.front),`${width} category options hidden behind modal: ${JSON.stringify(hit)}`);
+ assert.equal(hit.bounded,true,`${width} menu remains within viewport`);assert.equal(hit.options.length,8);assert.ok(hit.options.every(e=>e.front),`${width} category options hidden behind modal: ${JSON.stringify(hit)}`);
  await js(`(()=>{const e=document.querySelector('#category-option-1'),r=e.getBoundingClientRect();document.elementFromPoint(r.x+r.width/2,r.y+r.height/2).click();})()`);await wait(30);
  assert.equal(await js("document.querySelector('.category-options')===null"),true);assert.ok(await js("document.querySelector('#manual-category').textContent.includes('科研')"));
  await js("document.querySelector('#manual-category').click()");await wait(30);
@@ -31,16 +31,25 @@ for(const [width,height] of [[1080,1600],[1440,900],[480,800]]){
  await js("document.querySelector('#manual-category').click()");await wait(30);
  await js("document.querySelector('.category-options').dispatchEvent(new KeyboardEvent('keydown',{key:'Tab',bubbles:true,cancelable:true}))");await wait(30);assert.equal(await js("document.activeElement.id"),'manual-minutes');assert.equal(await js("document.querySelector('.manual-dialog')!==null"),true);
  await js("document.querySelector('#manual-category').click()");await wait(30);
- if(width===1080){win.webContents.debugger.attach('1.3');await win.webContents.debugger.sendCommand('Page.enable');const shot=await win.webContents.debugger.sendCommand('Page.captureScreenshot',{format:'png',captureBeyondViewport:false});fs.writeFileSync(path.resolve('artifacts/p062-category-menu-portrait.png'),Buffer.from(shot.data,'base64'));win.webContents.debugger.detach();}
+ if(width===1080){const shot=await win.capturePage(undefined,{stayHidden:true,stayAwake:true});fs.writeFileSync(path.resolve('artifacts/p062-category-menu-portrait.png'),shot.toPNG());}
  await js("document.querySelector('.category-options').dispatchEvent(new KeyboardEvent('keydown',{key:'Escape',bubbles:true,cancelable:true}))");await wait(30);
- if(width===1080){win.webContents.debugger.attach('1.3');await win.webContents.debugger.sendCommand('Page.enable');const shot=await win.webContents.debugger.sendCommand('Page.captureScreenshot',{format:'png',captureBeyondViewport:false});fs.writeFileSync(path.resolve('artifacts/manual-dialog-portrait.png'),Buffer.from(shot.data,'base64'));win.webContents.debugger.detach();}
+ if(width===1080){const shot=await win.capturePage(undefined,{stayHidden:true,stayAwake:true});fs.writeFileSync(path.resolve('artifacts/manual-dialog-portrait.png'),shot.toPNG());}
  await js("document.dispatchEvent(new KeyboardEvent('keydown',{key:'Escape',bubbles:true}))");await wait(70);assert.equal(await js("document.querySelector('.manual-dialog')===null"),true);assert.equal(await js("document.querySelector('.focus-app').inert"),false);assert.equal(await js("document.activeElement.textContent"),'补记');
 }
 await js("(()=>{const b=[...document.querySelectorAll('.records-section button')].find(b=>b.textContent==='补记');b.focus();b.click();})()");await wait(70);
 await js("(()=>{const e=document.querySelector('#manual-name');Object.getOwnPropertyDescriptor(HTMLInputElement.prototype,'value').set.call(e,'Synthetic named manual');e.dispatchEvent(new Event('input',{bubbles:true}));})()");
-await js("document.querySelector('#manual-category').click()");await wait(30);await js("document.querySelector('#category-option-1').click()");await wait(30);
+await js("document.querySelector('#manual-category').click()");await wait(30);await js("[...document.querySelectorAll('[role=option]')].find(e=>e.textContent==='心情').click()");await wait(30);
 await js("[...document.querySelectorAll('.manual-dialog button')].find(b=>b.textContent==='保存补记').click()");await wait(100);
 assert.equal(await js("document.querySelector('.manual-dialog')===null"),true);
-const data=await js("JSON.parse(localStorage.getItem('pomatez-focus-v1'))");assert.equal(data.records.length,1);assert.equal(data.records[0].colorOverride,'research');assert.ok(data.records[0].task.title.includes('Synthetic named manual'));assert.equal(data.records[0].completedCount,1);assert.equal(data.records[0].acceptedSeconds,1500);assert.ok(data.records[0].endedAt>data.records[0].startedAt);
-assert.equal(win.isVisible(),false);console.log('PASS: manual portal keeps overview/calendar/journey/rest/history rectangles unchanged at1080 portrait/1440 landscape/480 narrow; bounded dialog; Escape/focus/inert restoration; named manual save with research classification; all seven menu hit targets above blur, Escape and Tab consumption');clearTimeout(deadline);app.exit(0);
+const data=await js("JSON.parse(localStorage.getItem('pomatez-focus-v1'))");assert.equal(data.records.length,1);assert.equal(data.records[0].colorOverride,'mood');assert.ok(data.records[0].task.title.includes('Synthetic named manual'));assert.equal(data.records[0].completedCount,1);assert.equal(data.records[0].acceptedSeconds,1500);assert.ok(data.records[0].endedAt>data.records[0].startedAt);
+await js("document.querySelector('.ghost-btn[aria-label=设置]').click()");await wait(180);
+await js(`const input=document.querySelector('[aria-label=心情番茄比例]');Object.getOwnPropertyDescriptor(HTMLInputElement.prototype,'value').set.call(input,'0');input.dispatchEvent(new Event('input',{bubbles:true}));`);
+await js("[...document.querySelectorAll('.s-weights button')].find(e=>e.textContent==='保存比例').click()");
+assert.equal(await js("JSON.parse(localStorage.getItem('pomatez-focus-tomato-weights-v1')).weights.mood"),0);
+await js("document.querySelector('.settings-title-row .ghost-btn[aria-label=设置]').click()");await wait(600);
+await js("document.querySelector('.hm-cell.today').click()");await wait(120);
+const review=await js("document.querySelector('.calendar-review').textContent");
+assert.match(review,/心情 1 个/);assert.match(review,/Synthetic named manual/);assert.match(review,/25 分钟/);assert.match(review,/有效 0 个/);
+console.log("PASS: saved mood entry -> set mood weight 0 -> open calendar day with title, raw count, actual duration and zero effective credit.");
+assert.equal(win.isVisible(),false);console.log('PASS: manual portal keeps overview/calendar/journey/rest/history rectangles unchanged at1080 portrait/1440 landscape/480 narrow; bounded dialog; Escape/focus/inert restoration; named manual save with mood classification; all eight menu hit targets above blur, Escape and Tab consumption');clearTimeout(deadline);app.exit(0);
 }).catch(e=>{console.error(e.stack);clearTimeout(deadline);app.exit(1);});

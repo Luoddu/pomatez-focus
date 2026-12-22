@@ -103,6 +103,7 @@ export const PROJECT_TONES = {
   longterm: "#78bd82",
   software: "#ae90d8",
   personal: "#70a5e9",
+  mood: "#cf89a4",
   misc: "#aab3bd",
 } as const;
 export const UNCLASSIFIED_TOMATO_TONE = "#d5dce3";
@@ -115,6 +116,7 @@ export const PROJECT_LABELS: Record<
   longterm: "长线作战",
   software: "短线软件",
   personal: "个人生活",
+  mood: "心情",
   misc: "其他杂事",
 };
 export type TomatoTone = keyof typeof PROJECT_TONES | "unclassified";
@@ -299,6 +301,11 @@ export function seasonOfMonth(month: number): Season {
   if (m >= 8 && m <= 10) return "autumn";
   return "winter";
 }
+export function beijingMonthStart(now: number): number {
+  const date = new Date(now + BEIJING_OFFSET_MS);
+  return Date.UTC(date.getUTCFullYear(), date.getUTCMonth(), 1) - BEIJING_OFFSET_MS;
+}
+
 export function beijingMonth(now: number): number {
   return new Date(now + BEIJING_OFFSET_MS).getUTCMonth();
 }

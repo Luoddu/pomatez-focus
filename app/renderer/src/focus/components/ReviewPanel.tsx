@@ -1,5 +1,5 @@
 import React from "react";
-import { FocusSession, Mood, timeParts } from "../session";
+import { FocusSession, Mood, timeParts, finishChoices } from "../session";
 import { MoodPicker, parseTitle } from "./shared";
 import { loadTimerPreferences } from "../preferences";
 import { partialProgress } from "../partialTomato";
@@ -15,6 +15,7 @@ export default function ReviewPanel({
   onCompleted,
   onMood,
   onSave,
+  onFinishWhole,
   onSaveRest,
   onSaveNext,
   onDiscard,
@@ -32,6 +33,7 @@ export default function ReviewPanel({
   onCompleted: (value: number) => void;
   onMood: (value: Mood | null) => void;
   onSave: () => void;
+  onFinishWhole: (carry: boolean) => void;
   onSaveRest: () => void;
   onSaveNext: () => void;
   onDiscard: () => void;
@@ -40,6 +42,13 @@ export default function ReviewPanel({
   capture?: React.ReactNode;
 }) {
   const parts = timeParts(active);
+  const split = finishChoices(active);
+  const offerCarry = split.count > 0 && split.count <= 100 && split.remainder > 0 && parts.overtime > 0;
+  const Options = offerCarry ? "details" : "div";
+  const duration = (seconds: number) => {
+    const minutes = Math.floor(seconds / 60), tail = seconds % 60;
+    return [minutes ? minutes + " 分钟" : "", tail ? tail + " 秒" : ""].filter(Boolean).join(" ") || "0 秒";
+  };
   const parsed = parseTitle(active.task.title);
   const plannedMinutes = active.plannedSeconds / 60;
   const planMode = active.syncTarget === "plan";
@@ -60,15 +69,23 @@ export default function ReviewPanel({
       {capture}
       <div className="card review-card">
         <h2>本次专注已结束</h2>
-        <div className="review-overview">
+        {offerCarry ? <div className="review-overview">
+          {duration(split.seconds)} · {split.count} 个番茄 · 余 {duration(split.remainder)}
+        </div> : <div className="review-overview">
           本次专注 {Math.round(active.elapsedSeconds / 60)} 分钟 ·
           实际累计 {completed} 个番茄
-        </div>
+        </div>}
         <div className="review-task">
           {active.task.kind === "free"
-            ? "自由番茄"
+            ? active.task.title || "自由番茄"
             : `${parsed.name} · 第 ${parsed.pomodoro} 个番茄`}
         </div>
+        {offerCarry && <div className="review-actions">
+          <button className="btn-primary" onClick={() => onFinishWhole(true)}>结束并累计余时</button>
+          <button className="btn-outline" onClick={() => onFinishWhole(false)}>只记 {split.count} 个番茄</button>
+        </div>}
+        <Options className="review-options" key={active.id}>
+        {offerCarry && <summary>手动调整及其他操作</summary>}
         <div className="form-row">
           <label>实际专注时长</label>
           <span className="value">
@@ -181,7 +198,8 @@ export default function ReviewPanel({
             返回继续计时
           </button>
         </div>
-        <div className="review-foot">
+        </Options>
+        {!offerCarry && <div className="review-foot">
           {active.task.source !== "feishu"
             ? "保存到本机；此记录没有绑定飞书连接。"
             : planMode
@@ -189,7 +207,7 @@ export default function ReviewPanel({
               ? "确认后在飞书原番茄表新增自由番茄。"
               : "确认后分钟累计到飞书本番茄行；选 N 个番茄会从本行起连续标记 N 行已完成，今天不够的行自动补建。"
             : "此旧版记录继续同步到专注会话表，不自动勾选任务。"}
-        </div>
+        </div>}
       </div>
     </div>
   );

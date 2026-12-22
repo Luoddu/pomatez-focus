@@ -1,4 +1,6 @@
 import { createHash } from "crypto";
+import { readListPage } from "./feishuErrors";
+import { HistoryCheckpoint, readChangedHistory } from "./historyCheckpoint";
 import {
   JOURNAL_TABLE,
   JOURNAL_FIELDS,
@@ -292,17 +294,15 @@ export class Feishu {
     if (!this.config.appToken) throw new Error("请先连接飞书");
     return `bitable/v1/apps/${id(this.config.appToken)}`;
   }
-  private async list(path: string) {
+  private async list(path: string, pageSize = 100) {
     let cursor = "";
     const items: any[] = [];
     const seen = new Set<string>();
     do {
-      const r = await this.call(
-        "GET",
-        `${path}${path.includes("?") ? "&" : "?"}page_size=100${
-          cursor ? `&page_token=${encodeURIComponent(cursor)}` : ""
-        }`
-      );
+      const pagePath = `${path}${path.includes("?") ? "&" : "?"}page_size=${pageSize}${
+        cursor ? `&page_token=${encodeURIComponent(cursor)}` : ""
+      }`;
+      const r = await readListPage(() => this.call("GET", pagePath));
       // Bitable omits `items` entirely on an empty table (total=0, has_more=false).
       const page =
         r.data?.items == null &&
@@ -351,7 +351,13 @@ export class Feishu {
     record?: any
   ) {
     if (!schema.fields.some((f) => f.field_name === MOVE_FIELD)) return;
-    const rows = await this.list(`${schema.path}/records`),
+    const conditions = [`CurrentValue.[${MOVE_FIELD}]!=""`];
+    if (record && schema.fields.some(f => f.field_name === HISTORY_FIELD)) {
+      if (!/^[0-9a-f-]{36}$/i.test(record.id)) throw Error("专注记录标识无效");
+      conditions.push(`CurrentValue.[${HISTORY_FIELD}].contains("${record.id}")`);
+    }
+    const filter = conditions.length === 1 ? conditions[0] : `OR(${conditions.join(",")})`;
+    const rows = await this.list(`${schema.path}/records?filter=${encodeURIComponent(filter)}`),
       key = connectionKey(this.config);
     if (
       rows.some((r) =>
@@ -377,10 +383,10 @@ export class Feishu {
     )
       throw Error("此记录已在另一台电脑修改，请同步最新成果后再操作");
   }
-  private async resolveQuadrantField(linkedTable: string) {
+  private async resolveQuadrantField(linkedTable: string, knownFields?: any[]) {
     const wanted = (this.config.quadrantField ?? "").trim();
     try {
-      const fields = await this.list(
+      const fields = knownFields ?? await this.list(
         `${this.root()}/tables/${id(linkedTable)}/fields`
       );
       if (wanted) {
@@ -503,6 +509,23 @@ export class Feishu {
     )?.property?.table_id;
     if (!linkedTable) throw Error("原番茄表缺少任务关联");
     return id(linkedTable);
+  }
+  async homeTaskCatalog() {
+    const table = await this.projectTaskTable();
+    const path = `${this.root()}/tables/${id(table)}`;
+    const fields = await this.list(`${path}/fields`);
+    if (!fields.some(f => f.field_name === "完成" && f.type === 7) ||
+        !fields.some(f => f.field_name === "任务名称" && f.type === 1))
+      throw Error("请检查任务表的任务名称和完成复选框");
+    const rows = await this.list(`${path}/records`);
+    const quadrantField = await this.resolveQuadrantField(table, fields);
+    const tasks = rows.map(r => ({
+      id:r.record_id, title:plain(r.fields?.["任务名称"]),
+      quadrant:quadrantField ? QUADRANT_LABELS[plain(r.fields?.[quadrantField])] : undefined,
+      day:typeof r.fields?.["计划日"] === "number" ? r.fields["计划日"] : 0,
+      done:r.fields?.["完成"] === true
+    })).filter(t => t.title && t.title !== FREE_TITLE);
+    return {sourceKey:connectionKey(this.config), tasks};
   }
   async projects() {
     const catalog = await this.projectCatalog(await this.projectTaskTable());
@@ -1678,6 +1701,7 @@ export class Feishu {
       return {
         id: r.record_id,
         planId: r.record_id,
+        planDay: localDayOf(r.fields[this.config.dateField]) ?? undefined,
         taskId: refs[0] || "",
         projectEditable: refs.length === 1 && linkedById.has(refs[0]) && !free,
         title: free
@@ -2271,7 +2295,7 @@ export class Feishu {
     let planId = record.syncedPlanId || record.task.planId;
     if (!planId && record.task.kind === "free") {
       const matches = (
-        await this.list(`${schema.path}/records`)
+        await this.list(`${schema.path}/records?filter=${encodeURIComponent(`CurrentValue.[${ledgerField}].contains("${record.id}")`)}`)
       ).filter((r) =>
         readLedger(r.fields)?.entries.some((e) => e.id === record.id)
       );
@@ -2318,7 +2342,7 @@ export class Feishu {
       const table = await this.findTable(SESSION_TABLE);
       const originals = (
         await this.list(
-          `${this.root()}/tables/${id(table.table_id)}/records`
+          `${this.root()}/tables/${id(table.table_id)}/records?filter=${encodeURIComponent(`CurrentValue.[会话 ID]="${record.id}"`)}`
         )
       ).filter((r) => plain(r.fields?.["会话 ID"]) === record.id);
       if (
@@ -2462,13 +2486,22 @@ export class Feishu {
     return { classified, skipped };
   }
 
-  async history() {
+  async history(cache?:HistoryCheckpoint, force=false) {
     const { path, fields } = await this.planSchema(),
       key = connectionKey(this.config);
     const column = fields.filter((f) => f.field_name === HISTORY_FIELD);
     if (column.length > 1 || (column.length && column[0].type !== 1))
       throw Error("跨端专注记录字段类型不符");
-    const rows = await this.list(`${path}/records`),
+    const columns = [HISTORY_FIELD,MOVE_FIELD,ledgerField].filter(name=>fields.some(f=>f.field_name===name));
+    const rows = cache ? await readChangedHistory(
+      JSON.stringify([key,path,columns]), cache,
+      await this.list(`${path}/records?automatic_fields=true&field_names=${encodeURIComponent(JSON.stringify([this.config.dateField]))}`,500),
+      columns, async ids => {
+        const {data}=await this.call("POST",`${path}/records/batch_get`,{record_ids:ids,automatic_fields:true});
+        if(data?.forbidden_record_ids?.length) throw Error("部分历史明细没有读取权限，已有记录保留本机");
+        return data?.records;
+      }, force
+    ) : await this.list(`${path}/records`),
       records: any[] = [],
       ids = new Set<string>();
     const moving = new Map<string, any>();
@@ -2516,7 +2549,7 @@ export class Feishu {
           .length || 0),
       0
     );
-    return { sourceKey: key, records, missing };
+    return { sourceKey: key, records, missing, planIds: rows.map(row=>row.record_id) };
   }
   async sync(record: any) {
     if (record?.syncTarget === "plan") {
@@ -2628,6 +2661,10 @@ export class Feishu {
     return rows[0].record_id;
   }
   private async writePlan(record: any) {
+    const verifyOnly = record.verifyCompletionOnly===true;
+    if(verifyOnly && (!record.task.planId || !record.task.taskId || record.task.kind==="free" ||
+       !Number.isInteger(record.completedCount) || record.completedCount<2 || record.completedCount>100))
+      throw Error("缺少多行核对目标，未写入");
     const { path, fields } = await this.planSchema();
     await this.guardRecordMoves({ path, fields }, record);
     if (
@@ -2657,9 +2694,10 @@ export class Feishu {
       );
       if (record.task.taskId && !refs.includes(record.task.taskId))
         throw Error("所选番茄的关联任务已改变，未覆盖");
+      if(verifyOnly && refs.length!==1) throw Error("原行任务关联无法唯一确认，未重新写入");
     } else {
       if (record.task.kind !== "free") throw Error("缺少计划记录 ID");
-      const matches = (await this.list(`${path}/records`)).filter(
+      const matches = (await this.list(`${path}/records?filter=${encodeURIComponent(`CurrentValue.[${ledgerField}].contains("${record.id}")`)}`)).filter(
         (r) =>
           textValue(r.fields?.[ledgerField]).includes(record.id) &&
           readLedger(r.fields)?.entries.some((e) => e.id === record.id)
@@ -2673,6 +2711,7 @@ export class Feishu {
       record,
       this.config.completedField
     );
+    if(verifyOnly && !merged.duplicate) throw Error("原行尚无本次记账回执，请核对原行；未重新写入");
     if (!row) {
       const taskId = await this.freeTask(linkedTable);
       const createFields = {
@@ -2740,14 +2779,22 @@ export class Feishu {
     const first = pomodoroSequence(
       textValue(selectedRow.fields?.["番茄"])
     );
-    if (first <= 0) return null;
+    if (first <= 0) {
+      if(record.verifyCompletionOnly) throw Error("原行序号已变化，无法核对后续番茄；未重新写入");
+      return null;
+    }
     const { path, fields } = await this.planSchema();
     const linkedTable = fields.find(
       (f: any) => f.field_name === this.config.taskField
     )?.property?.table_id;
-    const dayMs =
-      localDayOf(selectedRow.fields?.[this.config.dateField]) ??
-      dayStart(new Date());
+    const planDay=localDayOf(selectedRow.fields?.[this.config.dateField]);
+    if(record.verifyCompletionOnly) {
+      const saved=/ · 第\s*((?:番茄\s*)?[1-9]\d*)\s*个番茄$/.exec(record.task.title);
+      const originalDay=localDayOf(record.task.planDay ?? record.startedAt);
+      if(!saved || pomodoroSequence(saved[1])!==first || planDay==null || originalDay!==planDay)
+        throw Error("原计划的日期或序号无法确认，未重新写入");
+    }
+    const dayMs = planDay ?? dayStart(new Date());
     const dateKey = dateKeyOf(dayMs);
     const mine = (r: any) =>
       localDayOf(r.fields?.[this.config.dateField]) === dayMs &&
@@ -2758,11 +2805,33 @@ export class Feishu {
         linkedTable
       )[0] === record.task.taskId;
     const bySequence = new Map<number, any>();
-    for (const r of (await this.list(`${path}/records`)).filter(mine)) {
+    // Use a padded calendar range for Base/device timezone differences, then
+    // enforce the exact local date, task link and sequence on the returned rows.
+    const day = new Date(dayMs);
+    const boundary = (offset: number) => {
+      const d = new Date(day.getFullYear(),day.getMonth(),day.getDate()+offset);
+      return `DATE(${d.getFullYear()},${d.getMonth()+1},${d.getDate()})`;
+    };
+    const dateField = this.config.dateField;
+    const range = `AND(CurrentValue.[${dateField}]>=${boundary(-1)},CurrentValue.[${dateField}]<${boundary(2)})`;
+    const dayRoute = `${path}/records` + (/[\[\]\r\n]/.test(dateField) ? "" : `?filter=${encodeURIComponent(range)}`);
+    const dayRows=(await this.list(dayRoute)).filter(mine);
+    for (const r of dayRows) {
       const s = pomodoroSequence(textValue(r.fields?.["番茄"]));
       if (s > 0 && !bySequence.has(s)) bySequence.set(s, r);
     }
     const targets = Array.from({ length: count }, (_, i) => first + i);
+    if(record.verifyCompletionOnly===true) {
+      // Old versions did not persist who owned each secondary check. Confirm
+      // delivery without claiming permission to undo pre-existing human checks.
+      for(const s of targets) {
+        const matches=dayRows.filter(r=>pomodoroSequence(textValue(r.fields?.番茄))===s);
+        if(matches.length!==1 || matches[0].fields[this.config.completedField]!==true)
+          throw Error(`第 ${s} 个番茄尚未确认完成，请核对原行；未重复写入`);
+        if(s===first && matches[0].record_id!==record.task.planId) throw Error("原行已变化，未重复写入");
+      }
+      return {marked:count,failed:[],ownedPlanIds:[]};
+    }
     const writeError = new Map<number, string>();
     const newlyOwned = new Set<number>();
     for (const s of targets) {
@@ -2802,7 +2871,14 @@ export class Feishu {
     }
     // 统一回读：每个目标序号都必须恰好一行且已勾选；丢失响应但实际
     // 已生效的写入在这里被读到，不算失败
-    const after = (await this.list(`${path}/records`)).filter(mine);
+    let after: any[];
+    try {
+      after = newlyOwned.size ? (await this.list(dayRoute)).filter(mine) : dayRows;
+    } catch (error) {
+      // Replaying the whole session here would forget which extra rows we checked.
+      if (newlyOwned.size) throw Error("已尝试标记后续番茄，最终回读未能确认。请核对对应计划行后再手动同步。");
+      throw error;
+    }
     const failed: { sequence: number; reason: string }[] = [];
     for (const s of targets) {
       const hit = after.filter(
@@ -2834,7 +2910,7 @@ export class Feishu {
     const table = await this.findTable(SESSION_TABLE),
       path = `${this.root()}/tables/${id(table.table_id)}/records`;
     const find = async () =>
-      (await this.list(path)).filter(
+      (await this.list(`${path}?filter=${encodeURIComponent(`CurrentValue.[会话 ID]="${key}"`)}`)).filter(
         (r) => plain(r.fields?.["会话 ID"]) === key
       );
     const verify = (rows: any[]) => {

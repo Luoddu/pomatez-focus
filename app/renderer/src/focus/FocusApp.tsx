@@ -1,4 +1,5 @@
 import { ProjectCatalog } from "./projectCatalog";
+import { focusStartTask, RESEARCH_CONTEXT } from "./focusStart";
 import React, {
   useContext,
   useCallback,
@@ -21,6 +22,7 @@ import {
   Mood,
   ProjectType,
   timeParts,
+  finishChoices,
 } from "./session";
 import {
   EditQueue,
@@ -52,6 +54,8 @@ import { sameTask, projectLocalCompletion } from "./localBoard";
 import { readBoardLayout, saveBoardLayout, projectBoardLayout, moveBoardGroup, rebindBoardGroup, taskCategory, setTaskCategory, categoryApplies } from "./boardLayout";
 import FocusTimer from "./components/FocusTimer";
 import FocusCapture from "./components/FocusCapture";
+import HomeNotes from "./components/HomeNotes";
+import {addUnscheduledRows, HOME_NOTES_CHANGED, HomeNote, pinHomeNotes, readHomeNotes, retireHomeNote} from "./homeNotes";
 import ReviewPanel from "./components/ReviewPanel";
 import SettingsPanel, { FocusConfig } from "./components/SettingsPanel";
 import HistoryPanel from "./components/HistoryPanel";
@@ -59,6 +63,7 @@ import { useScientificRest, ScientificRestReminder } from "./components/Scientif
 import MiniView from "./components/MiniView";
 import StatsPanel from "./components/StatsPanel";
 import { HarvestProgress } from "./components/HarvestSync";
+import { historyChanges } from "./cloud";
 import {
   api,
   clock,
@@ -70,6 +75,7 @@ import {
   tomatoRecordTone,
 } from "./week";
 import { CompletionQueue } from "./completionQueue";
+import { isDataNotReady, isRetryableQuickEdit, isRetryableRead, isRetryableRecordFailure, retryDelay } from "./dataReadyRetry";
 import { QuietSync, LocalMutation } from "./quietSync";
 import { SyncFailures } from "./syncFailures";
 import { playTimeUp } from "./sound";
@@ -78,6 +84,7 @@ import {
   silentGenerateNotice,
 } from "./silentgen";
 import "./focus.css";
+import "./components/healthDiary.css";
 import { readRefresh, writeRefresh, refreshDue, refreshAttempt, refreshFailed, nextRefreshDelay, refreshLabel, refreshBoundary, RefreshStamp } from "./dailyRefresh";
 import { ActualRestKind, RestLog, readRestLog, writeRestLog, openRest, closeRest, startRest, completedBeforeRest, restBackfillWindow, backfillRest, quickRest, cancelRest } from "./restLog";
 
@@ -337,9 +344,14 @@ export default function FocusApp() {
   const queueFailed = queued.filter((e) => e.state === "failed");
   const refreshSequence = useRef(0);
   const syncing = useRef(false);
-  const failedRecordWrites = useRef(new SyncFailures());
+  const [failedRecordWrites] = useState(() => new SyncFailures(localStorage));
   const classifyRequested = useRef(new Set<string>());
   const manualSyncRequested = useRef(new Set<string>());
+  const historyRetry = useRef(new Set<string>());
+  const historyReads = useRef(new Map<string,{again:boolean;force:boolean}>());
+  const lastHistoryRead = useRef(new Map<string,number>());
+  const [historyStatus,setHistoryStatus] = useState<(HarvestProgress & {source:string}) | null>(null);
+  const retryAttempts = useRef(new Map<string, number>());
   const initialHistorySource = useRef<string | null>(null);
   const [syncBusy, setSyncBusy] = useState(false);
   const [harvestProgress, writeHarvestProgress] =
@@ -402,7 +414,7 @@ export default function FocusApp() {
   );
   const boardDayStart = new Date().setHours(0, 0, 0, 0);
   const baseBoardTasks = useMemo(() => completionQueue.project(
-    projectQuickTasks(tasks, editQueue.entries.filter(e => e.sourceKey === sourceKey), sourceKey, boardDayStart), sourceKey
+    projectQuickTasks(tasks, editQueue.entries.filter(e => e.sourceKey === sourceKey && !isCapturedTask(e)), sourceKey, boardDayStart), sourceKey
   // Queue revisions trigger projection; elapsed-second renders do not touch storage/sorting.
   // eslint-disable-next-line react-hooks/exhaustive-deps
   ), [tasks, sourceKey, editRevision, queueRevision, boardDayStart]);
@@ -410,10 +422,40 @@ export default function FocusApp() {
   // eslint-disable-next-line react-hooks/exhaustive-deps
   const localRecords = useMemo(() => timer.records.map(r=>editQueue.project(r,sourceKey)), [timer.records,editRevision,sourceKey,editQueue]);
   const boardTasks = useMemo(() => projectBoardLayout(projectLocalCompletion(baseBoardTasks, localRecords, boardDayStart), boardLayout), [baseBoardTasks, localRecords, boardDayStart, boardLayout]);
-  const boardTasksRef = useRef(boardTasks);
-  boardTasksRef.current = boardTasks;
+  const [noteRevision, setNoteRevision] = useState(0);
+  useEffect(() => {
+    const changed = (event:Event) => {
+      if ((event as CustomEvent).detail === sourceKey) setNoteRevision(n=>n+1);
+    };
+    window.addEventListener(HOME_NOTES_CHANGED, changed);
+    return () => window.removeEventListener(HOME_NOTES_CHANGED, changed);
+  }, [sourceKey]);
+  const retained = useMemo(() => {
+    const notes:HomeNote[] = [];
+    if (sourceKey) {
+      try { notes.push(...readHomeNotes(sourceKey)); } catch { /* The capture toolbar reports storage errors. */ }
+    }
+    const pendingIds = new Map<string,string>();
+    const hidden = new Set(completionQueue.entries.filter(e=>e.sourceKey===sourceKey && e.wholeTask && e.state!=="failed").map(e=>e.task.taskId));
+    for (const e of editQueue.entries) {
+      const q=e.payload as QuickTask;
+      if(e.sourceKey!==sourceKey || e.kind!=="task" || q.capture || !q.keepOnHome) continue;
+      const id=e.taskRows?.[0]?.taskId || "quick-"+q.id;
+      pendingIds.set(id,q.id);
+      if(q.finishOnBind) hidden.add(id);
+      else notes.push({id,title:q.title,day:q.day,quadrant:q.quadrant});
+    }
+    const visible=notes.filter(n=>!hidden.has(n.id));
+    return {visible,ids:new Set(visible.map(n=>n.id)),pendingIds,hidden};
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [sourceKey,noteRevision,editRevision,queueRevision]);
+  const quadrantTasks = useMemo(() => !sourceKey ? boardTasks : projectBoardLayout(
+    addUnscheduledRows(boardTasks.filter(t=>!retained.hidden.has(t.taskId)),sourceKey,retained.visible),boardLayout
+  ), [boardTasks,retained,sourceKey,boardLayout]);
+  const boardTasksRef = useRef(quadrantTasks);
+  boardTasksRef.current = quadrantTasks;
   const moveBoard = (key: string, quadrant: FocusQuadrant, target?: string, after?: boolean) => {
-    if (!boardScope || loadingTasks || timer.blocked) return;
+    if (!boardScope || timer.blocked) return;
     try {
       const latest = readBoardLayout(localStorage, boardScope);
       const next = moveBoardGroup(boardTasksRef.current, latest, boardScope, key, quadrant, target, after);
@@ -711,11 +753,79 @@ export default function FocusApp() {
     setCompletedTouched(true);
     setCompleted(value);
   };
+  const writeSession = async (record:FocusSession, source:string) => {
+    const writeAndSave = async (verifyOnly=false) => {
+      const receipt = await api().sync(verifyOnly ? {...record,verifyCompletionOnly:true} : record);
+      timer.markSynced(record.id, receipt);
+      return receipt;
+    };
+    if (record.syncTarget === "plan" && (record.completedCount || 0) > 1 && record.task.planId && record.task.taskId) {
+      return failedRecordWrites.withCompletionCheck(source,record,async verifyOnly => {
+        const receipt = await writeAndSave(verifyOnly);
+        if (timer.getSnapshot().records.find(r => r.id === record.id)?.sync !== "synced")
+          throw Error("已尝试标记后续番茄，最终回读未能确认。请核对对应计划行后再手动同步。");
+        return receipt;
+      });
+    }
+    return writeAndSave();
+  };
+  const pullHistory = async (source:string,force:boolean,changed:boolean,refreshBoard=true) => {
+    const activeRead=historyReads.current.get(source);
+    if(activeRead) {
+      activeRead.again ||= changed || force;
+      activeRead.force ||= force;
+      return;
+    }
+    const read={again:false,force:false};
+    historyReads.current.set(source,read);
+    lastHistoryRead.current.set(source,Date.now());
+    setHistoryStatus({source,state:"busy",percent:0,historyOnly:true,text:"正在后台刷新历史"});
+    try {
+      do {
+        read.again=false;
+        historyRetry.current.delete(source);
+        const before=new Map(timer.getSnapshot().records.map(r=>[r.id,r]));
+        const full=force || read.force;
+        force=false; read.force=false;
+        const remote=await api().history(full);
+        if(reviewSource.current!==source) return;
+        if(remote.sourceKey!==source) throw Error("回读结果所属飞书表不符");
+        const {incoming,missing}=historyChanges(before,timer.getSnapshot().records,source,remote);
+        timer.mergeCloud(incoming,source,missing);
+        setHistoryStatus(remote.missing ? {source,percent:0,state:"error",historyOnly:true,text:`还有 ${remote.missing} 条旧专注缺少完整明细`} : null);
+      } while(read.again && reviewSource.current===source);
+      if(refreshBoard && reviewSource.current===source) {
+        await refreshReviews();
+        if(reviewSource.current===source) await refresh();
+      }
+    } catch(e:any) {
+      if(reviewSource.current!==source) return;
+      if(isDataNotReady(e.message) || isRetryableRead(e.message) || /历史(?:记录目录已变化|明细版本暂时落后于目录)，请重新读取$/.test(e.message || "")) historyRetry.current.add(source);
+      setHistoryStatus({source,percent:0,state:"error",historyOnly:true,text:`回读飞书成果失败：${e.message || "请重试"}`});
+    } finally {
+      historyReads.current.delete(source);
+      if(read.again && reviewSource.current===source) void pullHistory(source,read.force,false);
+    }
+  };
+  const pollHistory=useRef<()=>void>(()=>{});
+  pollHistory.current=()=>{
+    if(!connected || !sourceKey || timer.blocked || document.hidden || syncing.current ||
+       historyReads.current.has(sourceKey) || historyRetry.current.has(sourceKey) ||
+       !quietSync.allowed(sourceKey) || Date.now()-(lastHistoryRead.current.get(sourceKey)||0)<300000) return;
+    void pullHistory(sourceKey,false,false,false);
+  };
+  useEffect(()=>{
+    const poll=()=>pollHistory.current();
+    const handle=window.setInterval(poll,300000);
+    window.addEventListener("focus",poll);
+    return ()=>{window.clearInterval(handle); window.removeEventListener("focus",poll);};
+  },[]);
   const sync = async () => {
     if (
       !connected ||
       !sourceKey ||
       syncing.current ||
+      genActive.current ||
       !api() ||
       timer.blocked ||
       editQueue.running ||
@@ -737,17 +847,17 @@ export default function FocusApp() {
       state: "busy",
     });
     const failures: string[] = [];
-    const remainingFailures = () => [...failedRecordWrites.current.messages(sourceKey,timer.getSnapshot().records),...failures];
+    const remainingFailures = () => [...failedRecordWrites.messages(sourceKey,timer.getSnapshot().records),...failures];
+    const attempted = new Set<string>();
+    const eligible = (r: FocusSession) =>
+      !r.task.quickTask && !r.cloudSynced &&
+      !failedRecordWrites.has(sourceKey,r) &&
+      (r.task.source === "local" || r.task.sourceKey === sourceKey);
+    let finishedRecordPass = false;
     let phase = "核对本机备份";
     try {
-      const eligible = (r: FocusSession) =>
-        !r.task.quickTask &&
-        !r.cloudSynced &&
-        !failedRecordWrites.current.has(sourceKey,r) &&
-        (r.task.source === "local" || r.task.sourceKey === sourceKey);
       if (timer.getSnapshot().records.some(eligible))
         await api().backupHistory(timer.getSnapshot());
-      const attempted = new Set<string>();
       let complete = 0;
       let interrupted = false;
       const progress = (text: string, phase: number) => {
@@ -773,8 +883,7 @@ export default function FocusApp() {
             let receipt: any;
             if (record.sync === "pending") {
               progress("正在写回原番茄 · 已收成果保留本机", 0.1);
-              receipt = await api().sync(record);
-              timer.markSynced(record.id, receipt);
+              receipt = await writeSession(record,sourceKey);
               record = {
                 ...record,
                 sync: "synced",
@@ -811,7 +920,7 @@ export default function FocusApp() {
               );
           } catch (e: any) {
             const time = (value:number) => new Date(value).toLocaleTimeString("zh-CN",{hour:"2-digit",minute:"2-digit",hour12:false});
-            failedRecordWrites.current.add(sourceKey,record,
+            failedRecordWrites.add(sourceKey,record,
               `${time(record.startedAt)}–${time(record.endedAt!)}「${parseTitle(record.task.title).name}」${recordPhase}失败：${e.message || "未返回错误原因"}`);
           }
         }
@@ -825,6 +934,7 @@ export default function FocusApp() {
         setHarvestProgress({percent:100,text:"改动已保存 · 安静5分钟后继续同步",state:errors.length?"error":"done",errors});
         return;
       }
+      finishedRecordPass = true;
       let classified = 0;
       if (classify && api().classifyHistory) {
         phase = "核对旧记录分类";
@@ -841,36 +951,15 @@ export default function FocusApp() {
           failures.push(`旧番茄分类未完成：${e.message || "请重试"}`);
         }
       }
-      setHarvestProgress({
-        percent: 85,
-        text: "正在回读飞书成果",
-        state: "busy",
-      });
-      phase = "回读飞书成果";
-      const remote = await api().history();
-      if (remote.sourceKey !== sourceKey)
-        throw Error("飞书连接已变化，请重新同步");
-      timer.mergeCloud(remote.records, sourceKey);
-      phase = "回读每日复盘";
-      await refreshReviews();
-      setHarvestProgress({
-        percent: 93,
-        text: "成果已回读 · 正在刷新看板",
-        state: "busy",
-      });
-      phase = "刷新四象限任务";
-      await refresh();
-      if (remote.missing)
-        failures.push(
-          `还有 ${remote.missing} 条旧专注缺少完整明细，请在原电脑运行新版并同步。`
-        );
+      void pullHistory(sourceKey,classify,complete>0 || manualSyncRequested.current.has(sourceKey));
       const errors = remainingFailures();
       if (manualSyncRequested.current.delete(sourceKey)) notify(
         errors.length
           ? `已同步可处理的成果，仍有待处理项：${errors[0]}`
           : classified
           ? `已同步，并为 ${classified} 条旧记录补上项目颜色。`
-          : "专注成果已同步，其他电脑同步后即可查看。",
+          : timer.getSnapshot().records.some(r=>!r.cloudSynced && (r.task.source==="local" || r.task.sourceKey===sourceKey))
+          ? "尚有记录待核对，历史正在后台刷新。" : "专注成果已同步，历史正在后台刷新。",
         errors.length ? "error" : "info"
       );
       setHarvestProgress(
@@ -901,28 +990,63 @@ export default function FocusApp() {
     } finally {
       syncing.current = false;
       setSyncBusy(false);
+      // A queue change or quiet-window wake during readback saw the sync lock.
+      // Only wake for new, still eligible work; failed writes keep their own retry policy.
+      if (reviewSource.current !== sourceKey ||
+          (finishedRecordPass && timer.getSnapshot().records.some(r => !attempted.has(r.id) && eligible(r)))) {
+        setQuietRevision(n => n + 1);
+      }
     }
   };
   const pendingIds = timer.records
     .filter(
       (r) =>
-        !r.cloudSynced &&
+        !r.cloudSynced && !r.task.quickTask && !!sourceKey && !failedRecordWrites.has(sourceKey,r) &&
         (r.task.source === "local" || r.task.sourceKey === sourceKey)
     )
     .map((r) => `${r.id}:${r.sync}:${r.task.planId || ""}`)
     .join(",");
-  // A pending-set change permits one attempt; a failed attempt waits for explicit retry.
+  const retryEdits = !editQueue.storageError && outbox.some(e => e.state === "failed" && isRetryableQuickEdit(e.error,e));
+  const retryCompletions = !completionQueue.storageError && queueFailed.some(e => isDataNotReady(e.error));
+  const retryRecords = !!sourceKey && failedRecordWrites.messages(sourceKey,timer.records).some(isRetryableRecordFailure);
+  const retryHistory = !!sourceKey && historyRetry.current.has(sourceKey);
+  const needsRetry = retryEdits || retryCompletions || retryRecords || retryHistory;
+  const retryBusy = syncBusy || busy || generating || silentGenerating || editQueue.running || completionQueue.running;
   useEffect(() => {
-    if (connected && sourceKey && (pendingIds || classifyRequested.current.has(sourceKey) || initialHistorySource.current !== sourceKey)) {
+    if (!sourceKey || !connected || retryBusy || timer.blocked) return;
+    if (!needsRetry) {
+      if (!retryAttempts.current.has(sourceKey)) return;
+      const settled = setTimeout(() => retryAttempts.current.delete(sourceKey), retryDelay(4));
+      return () => clearTimeout(settled);
+    }
+    const attempt = retryAttempts.current.get(sourceKey) || 0;
+    const timeout = setTimeout(() => {
+      if (syncing.current || editQueue.running || completionQueue.running) return;
+      retryAttempts.current.set(sourceKey, attempt + 1);
+      try {
+        if (retryEdits) editQueue.retry(sourceKey, isRetryableQuickEdit);
+        if (retryCompletions) completionQueue.retry(sourceKey, isDataNotReady);
+      } catch { notify(editQueue.storageError || completionQueue.storageError || "本机队列未能恢复，请检查存储。", "error"); }
+      if (retryRecords) failedRecordWrites.retry(sourceKey, isRetryableRecordFailure);
+      if (retryHistory) initialHistorySource.current = null;
+      setQuietRevision(n => n + 1);
+    }, retryDelay(attempt));
+    return () => clearTimeout(timeout);
+  }, [sourceKey, connected, retryBusy, timer.blocked, needsRetry, retryEdits, retryCompletions,
+    retryRecords, retryHistory, failedRecordWrites, editQueue, completionQueue, quietRevision]);
+
+  useEffect(() => {
+    if (connected && sourceKey && (pendingIds || classifyRequested.current.has(sourceKey) ||
+      manualSyncRequested.current.has(sourceKey) || initialHistorySource.current !== sourceKey)) {
       sync();
     }
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [pendingIds, connected, sourceKey, editRevision, quietRevision]);
+  }, [pendingIds, connected, sourceKey, editRevision, queueRevision, quietRevision, generating, silentGenerating]);
   const requestSync = async (classify = false) => {
     if (!sourceKey) return;
     manualSyncRequested.current.add(sourceKey);
     if (classify) classifyRequested.current.add(sourceKey);
-    failedRecordWrites.current.retry(sourceKey);
+    failedRecordWrites.retry(sourceKey);
     quietSync.observe(collectMutations());
     quietSync.flush(sourceKey);
     if (editQueue.entries.some(e => e.sourceKey === sourceKey && e.state === "failed")) editQueue.retry(sourceKey);
@@ -1107,6 +1231,13 @@ export default function FocusApp() {
               throw Error(
                 "任务已同步，但启动缓存未保存，保留回执等待重试"
               );
+            if(q.keepOnHome){
+              const taskId=rows[0].taskId!;
+              pinHomeNotes(item.sourceKey,[{id:taskId,title:q.title,day:q.day,quadrant:q.quadrant}]);
+              // A checkbox may have been clicked while createQuickTask was in flight.
+              const latest=editQueue.entries.find(e=>e.id===item.id && e.sourceKey===item.sourceKey);
+              if((latest?.payload as QuickTask)?.finishOnBind) completionQueue.enqueue(rows[0],item.sourceKey,true);
+            }
             tasksRef.current = fresh;
             setTasks(fresh);
             setTodayCount(fresh.length);
@@ -1146,8 +1277,7 @@ export default function FocusApp() {
             // Finish any in-flight original write before submitting its explicit correction.
             if (!latest.cloudSynced) {
               if (latest.sync === "pending") {
-                const receipt = await api().sync(latest);
-                timer.markSynced(latest.id, receipt);
+                await writeSession(latest,sourceKey);
                 latest = timer
                   .getSnapshot()
                   .records.find((r) => r.id === edit.before.id)!;
@@ -1245,7 +1375,7 @@ export default function FocusApp() {
   // 点击后立即进入「连接飞书」阶段文字（乐观首帧），随后由主进程
   // 真实阶段事件推进；generating 锁 + 按钮 disabled 双重防重入
   const generate = (automatic = false) => {
-    if (genActive.current || generating || silentGenerating) return;
+    if (syncing.current || genActive.current || generating || silentGenerating) return;
     if (genMock) {
       // 截图/设计稿 mock：按真实阶段顺序本地推进（无网络、不写任何数据）
       const seq: {
@@ -1572,6 +1702,7 @@ export default function FocusApp() {
           if (status.sourceKey !== sourceKey)
             throw Error("飞书连接已改变，请切回原连接后重试。");
           await api().completeToday({ planId, ...(taskId ? {scope:"task",taskId,sourceKey} : {}) });
+          if(taskId) retireHomeNote(sourceKey,taskId);
         },
         () =>
           queueReady.current && !editQueue.running && !syncing.current && syncAllowed()
@@ -1664,7 +1795,10 @@ export default function FocusApp() {
     ...(sourceKey ? { sourceKey } : {}),
   });
   // 开始一个任务：把未同步的同一 planId 记录折算进 creditedSeconds 后再起计时
-  const withPendingCredit = (task: FocusTask): FocusTask => withTaskCredit(task,timer.getSnapshot().records);
+  const withPendingCredit = (task: FocusTask): FocusTask => {
+    const records=timer.getSnapshot().records.map(record=>editQueue.project(record,sourceKey));
+    return withTaskCredit(task,records,boardTasks);
+  };
   const restScope = sourceKey || "local";
   const [actualRestLog, setActualRestLog] = useState<RestLog | null>(null);
   useEffect(() => {
@@ -1752,7 +1886,8 @@ export default function FocusApp() {
   const beginTask = (task: FocusTask) => {
     const previousId = timer.getSnapshot().active?.id;
     try {
-      withRestEnd(() => timer.begin(withPendingCredit(task), (withPendingCredit(task).goalSeconds || minutes*60)/60), () => {
+      const readyTask = withPendingCredit(task);
+      withRestEnd(() => timer.begin(readyTask, (readyTask.goalSeconds || minutes*60)/60), () => {
         const current = timer.getSnapshot().active;
         return !!current && current.status === "active" && current.id !== previousId;
       });
@@ -1982,6 +2117,7 @@ export default function FocusApp() {
             })
           }
           onRetrySync={() => run(() => requestSync())}
+          onReconcile={() => run(() => requestSync(true))}
           onLocalTitle={setLocalTitle}
           onAddLocal={addLocal}
           {...windowControls}
@@ -2007,6 +2143,10 @@ export default function FocusApp() {
               onAccepted={handleAccepted}
               onCompleted={handleCompleted}
               onMood={setReviewMood}
+              onFinishWhole={carry => {
+                const split = finishChoices(active);
+                timer.confirm(carry ? split.seconds : split.wholeSeconds, split.count, reviewMood ?? undefined, carry);
+              }}
               onSave={() => {
                 timer.confirm(
                   Math.round(Number(accepted) * 60),
@@ -2025,7 +2165,9 @@ export default function FocusApp() {
               onSaveNext={() => {
                 const target =
                   active.task.kind === "free"
-                    ? makeFreeTask()
+                    ? active.task.title === RESEARCH_CONTEXT && active.task.projectType === "research"
+                      ? focusStartTask([], null, makeFreeTask)
+                      : makeFreeTask()
                     : nextTask;
                 timer.confirm(
                   Math.round(Number(accepted) * 60),
@@ -2059,12 +2201,22 @@ export default function FocusApp() {
             />
           ) : (
             <QuadrantBoard
-              capture={capture}
+              capture={sourceKey ? <HomeNotes key={sourceKey} scope={sourceKey}
+                onCapture={title=>addQuickTask(title,"unu",1,undefined,true)}
+              >{capture}</HomeNotes> : capture}
               resumeFree={resumableFreeTasks(timer.records,sourceKey||"local")}
               onResumeFree={task=>beginTask({...task,creditedSeconds:0,appliedSessionIds:[]})}
-              tasks={boardTasks}
+              tasks={quadrantTasks}
+              retainedIds={retained.ids}
+              failedRetained={new Set(queued.filter(e=>e.wholeTask && e.state==="failed").map(e=>e.task.taskId!))}
+              onFinishRetained={task=>{
+                const pending=retained.pendingIds.get(task.taskId!);
+                if(pending && sourceKey){
+                  try { editQueue.finishHomeCapture(pending,sourceKey); } catch(e:any){ notify(e.message,"error"); }
+                } else completeChip(task,true);
+              }}
               boardScope={boardScope}
-              onMove={loadingTasks || timer.blocked ? undefined : moveBoard}
+              onMove={timer.blocked ? undefined : moveBoard}
               selected={selected}
               onSelect={(id) =>
                 setSelected((previous) => (previous === id ? "" : id))
@@ -2074,12 +2226,7 @@ export default function FocusApp() {
               breakMinutes={timerPreferences.restMinutes}
               restDuration={timer.restDuration}
               onBegin={() => {
-                // Bind free focus to the current Base, never a future connection.
-                beginTask(
-                  boardTasks.find(
-                    (t) => t.id === selected && t.kind !== "done"
-                  ) || makeFreeTask()
-                );
+                beginTask(focusStartTask(boardTasks, selected, makeFreeTask));
               }}
               onBreak={timer.startBreak}
               busy={!connectionReady}
@@ -2092,7 +2239,11 @@ export default function FocusApp() {
               weekTones={weekTones}
               pileTones={pileTones}
               farmNow={farmNow}
-              onAdjust={adjust}
+              onAdjust={(id,delta)=>{
+                const fallback=delta===1 && retained.ids.has(id) && !boardTasks.some(t=>t.taskId===id)
+                  ? quadrantTasks.find(t=>t.taskId===id) : undefined;
+                adjust(id,delta,fallback);
+              }}
               activeTaskId={
                 active && active.task.kind !== "free"
                   ? active.task.taskId || ""
@@ -2172,13 +2323,87 @@ export default function FocusApp() {
             }}
             records={shownRecords}
             pendingCount={historyPending.length}
+            queueCount={outbox.length + queued.length}
+            queueError={!!(editQueue.storageError || completionQueue.storageError || queueFailed.length || outbox.some(e => e.state === "failed"))}
+            queueDetails={<>
+                {(outbox.length > 0 || editQueue.storageError) && (
+                  <aside className="outbox-status" role="status">
+                    <span>
+                      {editQueue.storageError ||
+                        `${outbox.filter(e=>!isCapturedTask(e)).length} 项待同步 · ${outbox.filter(isCapturedTask).length} 项待整理 · 安静5分钟后统一同步`}
+                    </span>
+                    {outbox.map((e) => (
+                      <span key={e.id}>
+                        {e.kind === "task"
+                          ? (e.payload as QuickTask).title
+                          : e.kind === "remove"
+                          ? "减少番茄"
+                          : `${e.kind === "color" ? "颜色修改" : "记录修改"}「${parseTitle((e.payload as PendingEdit).before?.task?.title || "专注记录").name}」`}
+                        ：{isCapturedTask(e)?"待整理":e.state === "failed" ? e.error : "等待同步"}
+                        {(e.kind === "edit" || e.kind === "color") && e.state === "failed" && (
+                          <button className="btn-text" disabled={editQueue.running || syncing.current}
+                            title="停止重试这次失败修改；保留本机记录和恢复副本，不撤回已写入飞书的部分"
+                            aria-label={`放弃未同步修改 ${e.id}`}
+                            onClick={()=>{try {
+                              if (!sourceKey) throw Error("任务来源尚未就绪");
+                              editQueue.discardFailedEdit(sourceKey,e.id);
+                              notify("已停止重试这次修改；本机原记录和恢复副本已保留，已写入飞书的部分不撤回。");
+                            } catch (error:any) { notify(error.message || "无法放弃修改，原内容已保留","error"); }}}
+                          >放弃这次修改</button>
+                        )}
+                      </span>
+                    ))}
+                    {outbox.some((e) => e.state === "failed") && (
+                      <button
+                        className="btn-text"
+                        onClick={() => {
+                          requestSync();
+                        }}
+                      >
+                        重试待同步操作
+                      </button>
+                    )}
+                  </aside>
+                )}
+                {(queued.length > 0 || completionQueue.storageError) && (
+                  <aside
+                    className="completion-status"
+                    role="status"
+                    aria-label="完成标记同步"
+                  >
+                    <span>
+                      {completionQueue.storageError ||
+                        `已在本机标记，${queued.length} 个待同步到飞书 · 可继续标记`}
+                    </span>
+                    {queueFailed.length > 0 && (
+                      <>
+                        <span>
+                          {queueFailed.length} 个暂未同步：
+                          {queueFailed[0].task.title} — {queueFailed[0].error}
+                        </span>
+                        <button
+                          onClick={() => {
+                            try {
+                              requestSync();
+                            } catch (e: any) {
+                              notify(e.message, "error");
+                            }
+                          }}
+                        >
+                          重试未同步项
+                        </button>
+                      </>
+                    )}
+                  </aside>
+                )}
+            </>}
             canSync={connected && !!api()}
             syncBusy={syncBusy}
-            syncProgress={harvestProgress?.source === sourceKey ? harvestProgress : null}
+            syncProgress={harvestProgress?.source === sourceKey && harvestProgress.state!=="done"
+              ? {...harvestProgress,retryScheduled:needsRetry}
+              : historyStatus?.source===sourceKey ? {...historyStatus,retryScheduled:retryHistory} : null}
             activeStartedAt={active?.startedAt}
-            onSync={() => {
-              requestSync(true);
-            }}
+            onSync={() => requestSync()}
             tasks={baseBoardTasks}
             onAddManual={timer.addManual}
             onEdit={editRecord}
@@ -2200,7 +2425,7 @@ export default function FocusApp() {
             genStageText={genStageText}
             genPercent={genPercent}
             genFailed={genStage?.stage === "error"}
-            refreshBusy={busy || loadingTasks}
+            refreshBusy={busy || loadingTasks || syncBusy}
             onWeekGoalMet={(total, goal) => {
               notify(`本周目标达成 🍅（${total}/${goal}）`);
               playTimeUp();
@@ -2210,76 +2435,6 @@ export default function FocusApp() {
             {...windowControls}
           />
         </main>
-      )}
-      {(outbox.length > 0 || editQueue.storageError) && (
-        <aside className="outbox-status" role="status">
-          <span>
-            {editQueue.storageError ||
-              `${outbox.filter(e=>!isCapturedTask(e)).length} 项待同步 · ${outbox.filter(isCapturedTask).length} 项待整理 · 安静5分钟后统一同步`}
-          </span>
-          {outbox.map((e) => (
-            <span key={e.id}>
-              {e.kind === "task"
-                ? (e.payload as QuickTask).title
-                : e.kind === "remove"
-                ? "减少番茄"
-                : `${e.kind === "color" ? "颜色修改" : "记录修改"}「${parseTitle((e.payload as PendingEdit).before?.task?.title || "专注记录").name}」`}
-              ：{isCapturedTask(e)?"待整理":e.state === "failed" ? e.error : "等待同步"}
-              {(e.kind === "edit" || e.kind === "color") && e.state === "failed" && (
-                <button className="btn-text" disabled={editQueue.running || syncing.current}
-                  title="停止重试这次失败修改；保留本机记录和恢复副本，不撤回已写入飞书的部分"
-                  aria-label={`放弃未同步修改 ${e.id}`}
-                  onClick={()=>{try {
-                    if (!sourceKey) throw Error("任务来源尚未就绪");
-                    editQueue.discardFailedEdit(sourceKey,e.id);
-                    notify("已停止重试这次修改；本机原记录和恢复副本已保留，已写入飞书的部分不撤回。");
-                  } catch (error:any) { notify(error.message || "无法放弃修改，原内容已保留","error"); }}}
-                >放弃这次修改</button>
-              )}
-            </span>
-          ))}
-          {outbox.some((e) => e.state === "failed") && (
-            <button
-              className="btn-text"
-              onClick={() => {
-                requestSync();
-              }}
-            >
-              重试待同步操作
-            </button>
-          )}
-        </aside>
-      )}
-      {(queued.length > 0 || completionQueue.storageError) && (
-        <aside
-          className="completion-status"
-          role="status"
-          aria-label="完成标记同步"
-        >
-          <span>
-            {completionQueue.storageError ||
-              `已在本机标记，${queued.length} 个待同步到飞书 · 可继续标记`}
-          </span>
-          {queueFailed.length > 0 && (
-            <>
-              <span>
-                {queueFailed.length} 个暂未同步：
-                {queueFailed[0].task.title} — {queueFailed[0].error}
-              </span>
-              <button
-                onClick={() => {
-                  try {
-                    requestSync();
-                  } catch (e: any) {
-                    notify(e.message, "error");
-                  }
-                }}
-              >
-                重试未同步项
-              </button>
-            </>
-          )}
-        </aside>
       )}
       {toast && (
         <div

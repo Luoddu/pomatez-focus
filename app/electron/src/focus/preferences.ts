@@ -9,7 +9,7 @@ export const PREFERENCE_KEYS = [
 ] as const;
 export type PreferenceKey = typeof PREFERENCE_KEYS[number];
 export const WEIGHT_KEYS = [
-  "research", "delivery", "longterm", "software", "personal", "misc", "unclassified",
+  "research", "delivery", "longterm", "software", "personal", "misc", "mood", "unclassified",
 ] as const;
 export type PreferenceValues = {
   weights: Record<typeof WEIGHT_KEYS[number], number>;
@@ -79,7 +79,9 @@ export function validatePreferenceValue<K extends PreferenceKey>(key: K, value: 
   keyOf(key);
   let result: PreferenceValues[PreferenceKey];
   if (key === "weights") {
-    const obj = fields(value, WEIGHT_KEYS), out = {} as PreferenceValues["weights"];
+    const input = object(value);
+    const obj = fields(Object.prototype.hasOwnProperty.call(input,"mood") ? input : {...input, mood:1}, WEIGHT_KEYS);
+    const out = {} as PreferenceValues["weights"];
     for (const category of WEIGHT_KEYS) {
       const rate = obj[category];
       if (typeof rate !== "number" || !Number.isFinite(rate) || rate < 0 || rate > 1 ||

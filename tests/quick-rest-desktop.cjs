@@ -18,6 +18,18 @@ app.whenReady().then(async()=>{try{
  await until(()=>js("document.querySelectorAll('.journey-tomato[data-complete=true]').length===2&&!document.querySelector('[aria-label=吃饭记录]').disabled"));
  assert.equal(win.isVisible(),false);assert.equal(win.webContents.isAudioMuted(),true);
  const freeze=()=>js(`(()=>{window.__now=${at(12,25)};const Base=Date;window.Date=class extends Base{constructor(...args){args.length?super(...args):super(window.__now)}static now(){return window.__now}}})()`);
+ // Keep one table record and one device-local record, just as the connected journey displays them.
+ seeds.pop();
+ await js(`(() => {
+   const key='pomatez-focus-v1',state=JSON.parse(localStorage.getItem(key));
+   const r=state.records.find(r=>r.id==='two');
+   r.task={...r.task,source:'local',projectType:'software'}; delete r.task.sourceKey;
+   r.sync='local'; r.cloudSynced=false;
+   localStorage.setItem(key,JSON.stringify(state));
+ })()`);
+ const loaded=new Promise(resolve=>win.webContents.once('did-finish-load',resolve));
+ win.webContents.reload(); await loaded;
+ await until(()=>js("!!document.querySelector('[data-rest-drop-before=two]')"));
  await freeze();
  const before=await js("JSON.stringify(JSON.parse(localStorage.getItem('pomatez-focus-v1')).records)");
  await click('meal');await click('nap');
@@ -41,7 +53,8 @@ app.whenReady().then(async()=>{try{
  const mealId=entries.find(e=>e.kind==='meal').id;
  await drop(`[data-rest-event="${mealId}"]`);
  entries=(await log()).events;assert.equal(entries.length,3);assert.equal(entries.find(e=>e.id===mealId).startedAt,at(10));
- checks.push('drag header into historical gap records60 minutes; dragging lit meal moves same id without duplicate');
+ assert.equal(await js("(()=>{const rows=[...document.querySelectorAll('.journey-tomato[data-complete=true],.journey-actual-rest [data-rest-event]')];return rows[0].dataset.complete==='true' && rows[1].dataset.restKind==='gym' && rows[2].dataset.restKind==='meal' && rows[3].dataset.complete==='true'})()"),true);
+ checks.push('drag header before completed local tomato in connected journey records60 minutes; dragging lit meal moves same id without duplicate');
  const beforeFailure=JSON.stringify(await log());
  await js("window.originalSet=Storage.prototype.setItem;Storage.prototype.setItem=function(k,v){if(k.startsWith('pomatez-rest-log-v2:'))return;return window.originalSet.call(this,k,v)};void 0");
  await click('gym');assert.equal(JSON.stringify(await log()),beforeFailure);assert.equal(await js("document.querySelector('.journey-rest-start[data-rest-kind=gym]').getAttribute('aria-pressed')"),'false');assert.match(await js("document.querySelector('.journey-error').textContent"),/未保存/);

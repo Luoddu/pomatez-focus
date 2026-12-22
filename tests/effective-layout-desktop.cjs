@@ -114,10 +114,10 @@ app.whenReady().then(async () => {
   const bundle = dependency("esbuild").buildSync({
     absWorkingDir: root, stdin: { contents: source, resolveDir: root, loader: "tsx" },
     nodePaths: [path.join(dependencyRoot, "node_modules")],
-    bundle: true, write: false, platform: "browser", format: "iife",
+    loader: { ".css": "empty" }, bundle: true, write: false, platform: "browser", format: "iife",
     define: { "process.env.NODE_ENV": '"production"' },
   }).outputFiles[0].text;
-  const css = fs.readFileSync(path.join(focus, "focus.css"), "utf8");
+  const css = ["focus.css","sleep.css"].map(name => fs.readFileSync(path.join(focus, name), "utf8")).join("\n");
   const html = `<!doctype html><meta charset="utf-8"><meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'unsafe-inline'; style-src 'unsafe-inline'; img-src data:"><style>${css}</style><style>@media(prefers-reduced-motion:reduce){*{animation:none!important}}</style><div id="app"></div><div id="weight-settings" class="settings-col"></div><script>${bundle.replace(/<\/script/gi, "<\\/script")}</script>`;
   const win = new BrowserWindow({
     show: false, width: 1600, height: 900,
@@ -141,11 +141,11 @@ app.whenReady().then(async () => {
     assert.deepEqual(await js("[innerWidth,innerHeight]"), [width,height]);
   };
   const screenshots = [];
-  const capture = async filename => {
+  const capture = async (filename, region) => {
     assert.equal(win.isVisible(), false);
     win.webContents.invalidate();
     await wait(120);
-    const clip = filename === "effective-portrait.png" ? {x:0,y:0,width:await js("innerWidth"),height:Math.ceil(await js("document.querySelector('.right-col').getBoundingClientRect().bottom"))} : undefined;
+    const clip = region || (filename === "effective-portrait.png" ? {x:0,y:0,width:await js("innerWidth"),height:Math.ceil(await js("document.querySelector('.right-col').getBoundingClientRect().bottom"))} : undefined);
     const image = await win.webContents.capturePage(clip, {
       stayHidden: true, stayAwake: true,
     });
@@ -161,9 +161,9 @@ app.whenReady().then(async () => {
   const original = await js("fixture.snapshot()");
   const values = () => js(`({
     today:document.querySelector('[data-stat="今日番茄"] strong').textContent,
-    time:document.querySelector('[data-stat="今日专注时长"] strong').textContent,
+    month:document.querySelector('[data-stat="本月科研番茄"] strong').textContent,
     actual:document.querySelector('.actual-tomatoes')?.textContent??null,
-    label:document.querySelector('[data-stat="今日番茄"] > span').textContent,
+    label:document.querySelector('[data-stat="今日番茄"] .metric-caption').textContent,
     tier:document.querySelector('[data-stat="今日番茄"] strong').getAttribute('data-tier'),
     week:document.querySelector('.weekgoal:not(.research-weekgoal) .wg-now').textContent,
     weekMet:document.querySelector('.weekgoal:not(.research-weekgoal) .weekgoal-chip').classList.contains('met'),
@@ -172,9 +172,9 @@ app.whenReady().then(async () => {
     events:fixture.events,
   })`);
   let value = await values();
-  check("8 research + 10 misc at 0.6 = 14; effective primary without raw duplicate; time preserved; goal 15 blocked", () => {
-    assert.equal(value.today, "14"); assert.equal(value.label, "有效番茄"); assert.equal(value.actual, null); assert.equal(value.tier, "high");
-    assert.equal(value.time, "7 小时 30 分钟"); assert.equal(value.week, "14");
+  check("8 research + 10 misc at 0.6 = 14; effective primary without raw duplicate; monthly research counted; goal 15 blocked", () => {
+    assert.equal(value.today, "14"); assert.equal(value.label, "今日番茄"); assert.equal(value.actual, null); assert.equal(value.tier, "high");
+    assert.equal(value.month, "8"); assert.equal(value.week, "14");
     assert.equal(value.weekMet, false); assert.equal(value.research, "8");
     assert.deepEqual(value.events.week, []);
   });
@@ -189,8 +189,8 @@ app.whenReady().then(async () => {
   await js("fixture.update({weights:{research:0.58,delivery:1,longterm:1,software:1,personal:1,misc:0,unclassified:1}})");
   await wait(50); value = await values();
   check("zero coefficient still shows effective row; fractional research stays fractional", () => {
-    assert.equal(value.today, "4.64"); assert.equal(value.actual, null); assert.equal(value.label, "有效番茄"); assert.equal(value.tier, null);
-    assert.equal(value.research, "4.64"); assert.equal(value.researchMet, false);
+    assert.equal(value.today, "4.64"); assert.equal(value.actual, null); assert.equal(value.label, "今日番茄"); assert.equal(value.tier, null);
+    assert.equal(value.month, "4.64"); assert.equal(value.research, "4.64"); assert.equal(value.researchMet, false);
   });
   await js("fixture.update({records:[fixture.record('research',50,'research')]})"); await wait(700);
   value = await values();
@@ -236,7 +236,7 @@ app.whenReady().then(async () => {
   const layout = () => js(`(()=>{
     const rect=s=>{const r=document.querySelector(s).getBoundingClientRect();return {x:r.x,y:r.y,right:r.right,bottom:r.bottom,width:r.width,height:r.height}};
     const rc=document.querySelector('.right-col');
-    return {rc:rect('.right-col'),calendar:rect('.calendar-section'),today:rect('[data-stat="今日番茄"]'),time:rect('[data-stat="今日专注时长"]'),rest:rect('.scientific-rest'),journey:rect('.journey-card'),records:rect('.records-section'),
+    return {rc:rect('.right-col'),calendar:rect('.calendar-section'),today:rect('[data-stat="今日番茄"]'),time:rect('[data-stat="本月科研番茄"]'),rest:rect('.scientific-rest'),journey:rect('.journey-card'),records:rect('.records-section'),
       viewport:[innerWidth,innerHeight],display:getComputedStyle(rc).display,minHeight:getComputedStyle(rc).minHeight,
       overflow:rc.scrollWidth>rc.clientWidth+2,restCount:document.querySelectorAll('.scientific-rest').length,
       settings:!!document.querySelector('.rest-view-settings'),statColumns:getComputedStyle(document.querySelector('.stat-grid')).gridTemplateColumns};
@@ -244,15 +244,13 @@ app.whenReady().then(async () => {
   for (const [width, height] of [[1080,1840],[900,700],[720,1000],[390,844]]) {
     await resize(width,height);
     const l = await layout();
-    check(`portrait/narrow ${width}x${height}: right calendar, left stats/rest/journey, no padded blank space`, () => {
+    check(`portrait/narrow ${width}x${height}: paired stats above journey, settings and full-width calendar`, () => {
       assert.equal(l.display,"grid"); assert.equal(l.minHeight,"0px");
-      assert.ok(Math.abs(l.calendar.width-(l.rc.width-10)/2)<2,JSON.stringify(l));
-      assert.ok(l.calendar.x>=l.rest.right-1,JSON.stringify(l));
-      assert.ok(Math.abs(l.today.y-l.calendar.y)<2,JSON.stringify(l));
+      assert.ok(Math.abs(l.calendar.width-l.rc.width)<2,JSON.stringify(l));
       assert.ok(Math.abs(l.today.y-l.time.y)<2,JSON.stringify(l));
-      assert.ok(l.rest.y>=Math.max(l.today.bottom,l.time.bottom)-1,JSON.stringify(l));
-      assert.ok(l.journey.y>=Math.max(l.today.bottom,l.time.bottom,l.rest.bottom)-1,JSON.stringify(l));
-      assert.ok(Math.abs(l.journey.width-(l.rc.width-10)/2)<2,JSON.stringify(l));
+      assert.ok(l.journey.y>=Math.max(l.today.bottom,l.time.bottom)-1,JSON.stringify(l));
+      assert.ok(l.rest.y>=l.journey.bottom-1,JSON.stringify(l));
+      assert.ok(l.calendar.y>=l.rest.bottom-1,JSON.stringify(l));
       assert.ok(l.records.y>=Math.max(l.journey.bottom,l.calendar.bottom)-1,JSON.stringify(l));
       assert.equal(l.overflow,false); assert.equal(l.restCount,1); assert.equal(l.settings,true);
     });
@@ -272,7 +270,7 @@ app.whenReady().then(async () => {
   const stored = await js("JSON.parse(localStorage.getItem('pomatez-focus-tomato-weights-v1'))");
   check("real WeightSettings shortcut applies only on save: raw 18 to effective 14, no celebration replay", () => {
     assert.equal(beforeSave.today,"18"); assert.equal(beforeSave.week,"18");
-    assert.equal(saved.today,"14"); assert.equal(saved.label,"有效番茄"); assert.equal(saved.week,"14");
+    assert.equal(saved.today,"14"); assert.equal(saved.label,"今日番茄"); assert.equal(saved.week,"14");
     assert.equal(saved.actual,null); assert.equal(saved.tier,"high"); assert.equal(stored.weights.misc,0.6);
     assert.deepEqual(saved.events.week,beforeSave.events.week);
     assert.deepEqual(saved.events.milestone,beforeSave.events.milestone);
@@ -313,6 +311,67 @@ app.whenReady().then(async () => {
     assert.deepEqual(clicked, ["stats","generate","settings","compact","sync"]);
     assert.equal(win.isVisible(),false); assert.deepEqual(requests,[]); assert.deepEqual(errors,[]);
   });
+  await js(`(() => {
+    document.querySelector(".scientific-rest .rest-back").click();
+    const past = Date.now() - 86400000;
+    fixture.update({records:[
+      fixture.record("today",1,"research",{acceptedSeconds:6300}),
+      fixture.record("extra",1,"misc",{acceptedSeconds:600}),
+      fixture.record("prior-research",511,"research",{startedAt:past,acceptedSeconds:212.5*3600-6300}),
+      fixture.record("prior-other",380,"misc",{startedAt:past}),
+      fixture.record("month-start",5,"research",{startedAt:Date.parse("2026-10-01T00:00:00+08:00")}),
+      fixture.record("last-month",7,"research",{startedAt:Date.parse("2026-09-30T23:59:59+08:00")})
+    ]});
+  })()`);
+  await wait(700);
+  for (const [width,height] of [[1600,900],[390,844]]) {
+    await resize(width,height);
+    const measurements = await js(`(() => {
+      const all = selector => Array.from(document.querySelectorAll(selector));
+      const bounds = element => element.getBoundingClientRect();
+      const ink = element => { const r = document.createRange(); r.selectNodeContents(element); return bounds(r); };
+      const captions = all(".metric-caption");
+      return {
+        ratio: document.querySelector('.overview-metrics .metric-ratio').textContent,
+        month: document.querySelector('[data-stat="本月科研番茄"] strong').textContent,
+        week: document.querySelector('[data-stat="本周科研番茄"] strong').textContent,
+        ratioHeight: bounds(document.querySelector('.overview-metrics .metric-ratio')).height,
+        primarySize: parseFloat(getComputedStyle(document.querySelector(".overview-metric strong")).fontSize),
+        monthSize: parseFloat(getComputedStyle(document.querySelector('[data-stat="本月科研番茄"] strong')).fontSize),
+        baselines: captions.map(e => bounds(e).top),
+        fits: all(".overview-metric").every(cell => {
+          const box = bounds(cell), number = ink(cell.firstElementChild), label = ink(cell.lastElementChild);
+          return [number, label].every(r => r.left >= box.left - 1 && r.right <= box.right + 1) &&
+            Math.abs(number.left + number.width / 2 - label.left - label.width / 2) < 1;
+        }),
+        cards: all(".overview-section .stat").length,
+        colors: [all(".overview-metric strong")[1], all(".overview-metric strong")[2],
+          document.querySelector(".metric-ratio b")].map(node => getComputedStyle(node).color),
+        gap: Math.min(...captions.map(c => bounds(c).top - ink(c.previousElementSibling).bottom)),
+        gear: bounds(document.querySelector(".rest-policy-gear")).width,
+        checkbox: bounds(document.querySelector(".rest-supervise input")).width,
+      };
+    })()`);
+    assert.equal(measurements.ratio,"524/905");
+    assert.equal(measurements.month,"517");
+    assert.equal(measurements.primarySize,36);
+    assert.equal(measurements.week,"512");
+    assert.equal(measurements.monthSize,36);
+    assert.equal(measurements.cards,1);
+    assert.equal(new Set(measurements.colors).size,3);
+    assert.ok(measurements.fits && measurements.gap >= 4, JSON.stringify(measurements));
+    assert.ok(Math.max(...measurements.baselines)-Math.min(...measurements.baselines)<1,JSON.stringify(measurements));
+    assert.ok(Math.abs(measurements.gear-26)<.1);
+    assert.ok(Math.abs(measurements.checkbox-13)<.1);
+    if(width===1600) {
+      assert.ok(measurements.ratioHeight < 35, JSON.stringify(measurements));
+      const region = await js(`(() => {const r=document.querySelector(".right-col").getBoundingClientRect();
+        const bottom=document.querySelector(".overview-metrics").getBoundingClientRect().bottom;
+        return {x:Math.floor(r.x),y:Math.floor(r.y),width:Math.ceil(r.width),height:Math.ceil(bottom-r.y)};})()`);
+      await capture("overview-reading-preview.png",region);
+    }
+  }
+  checks.push("multi-digit counts, calendar period boundaries, label alignment and compact controls verified at two widths");
   console.log(JSON.stringify({passed:checks.length,checks,precheck,profile,screenshots,learning:"none: reuses existing derived-view and responsive-layout patterns"},null,2));
   clearTimeout(deadline); win.destroy(); app.quit();
 }).catch(error => {

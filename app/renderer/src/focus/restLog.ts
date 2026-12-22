@@ -1,6 +1,6 @@
 import type { FocusSession } from "./session";
 import type { Journey } from "./journey.js";
-import { journeyDay, restActions } from "./journey.js";
+import { journeyDay, journeyRecordSourceMatches, restActions } from "./journey.js";
 
 export type ActualRestKind = "meal" | "nap" | "gym";
 export const ACTUAL_REST = {
@@ -110,7 +110,8 @@ export function quickRest(log: RestLog, plan: Journey, kind: ActualRestKind, now
   const midnight = new Date(now); midnight.setHours(24,0,0,0);
   if (beforeSessionId) {
     const target = dayFocus.find(r => r.id === beforeSessionId && r.status === "saved");
-    if (!target || target.startedAt > now) throw Error("请拖到已完成番茄之前的空档");
+    if (!target) throw Error("目标番茄不在当天已保存的旅程记录中");
+    if (target.startedAt > now) throw Error("这个番茄的开始时间还在未来，暂时不能补记");
     limit = target.startedAt;
     const previous = dayFocus.filter(r => r.id !== target.id && timestamp(r.endedAt) && r.endedAt! <= limit);
     if (!previous.length) throw Error("这两个番茄之间没有可补记的空档");
@@ -170,7 +171,7 @@ export function cancelRest(log: RestLog, id: string, now: number,
 export function completedBeforeRest(records: FocusSession[], scope: string, now: number): number {
   return records.filter(r => r.status === "saved" && journeyDay(r.startedAt) === journeyDay(now) &&
     r.startedAt <= now && (!r.endedAt || r.endedAt <= now) &&
-    (scope === "local" ? r.task.source === "local" : r.task.source === "feishu" && r.task.sourceKey === scope))
+    journeyRecordSourceMatches(r, scope))
     .reduce((sum, r) => sum + (Number.isInteger(r.completedCount) && r.completedCount! >= 0 && r.completedCount! <= 100 ? r.completedCount! : 0), 0);
 }
 export function startRest(log: RestLog, plan: Journey, kind: ActualRestKind, now: number,
@@ -195,7 +196,8 @@ export function restClock(event: RestEvent, now = Date.now()): string {
 }
 
 const inScope = (r: FocusSession, scope: string) =>
-  scope === "local" ? r.task.source === "local" : r.task.source === "feishu" && r.task.sourceKey === scope;
+  r.status === "saved" ? journeyRecordSourceMatches(r, scope) :
+    scope === "local" ? r.task.source === "local" : r.task.source === "feishu" && r.task.sourceKey === scope;
 const intervals = (r: FocusSession) => r.segments ??
   (r.endedAt === undefined ? [] : [{start:r.startedAt, end:r.endedAt}]);
 const unknownFocus = (r: FocusSession) => r.segments === undefined && r.endedAt === undefined && r.elapsedSeconds > 0;

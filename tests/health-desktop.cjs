@@ -1,0 +1,116 @@
+const fs=require('node:fs'),path=require('node:path'),assert=require('node:assert/strict'),{randomUUID}=require('node:crypto');
+if(!process.versions.electron){
+ const profile=path.resolve('artifacts/test-profiles',randomUUID(),'pomatez-focus');
+ fs.mkdirSync(profile,{recursive:true});
+ const env={...process.env,POMATEZ_HEADLESS:'1',POMATEZ_PROFILE:profile};delete env.ELECTRON_RUN_AS_NODE;
+ const result=require('node:child_process').spawnSync(require('electron'),[__filename,'--mute-audio'],{env,stdio:'inherit',windowsHide:true,timeout:85000});
+ if(result.error)throw result.error;process.exit(result.status??1);
+}
+if(process.env.POMATEZ_HEADLESS!=='1'||!process.env.POMATEZ_PROFILE.includes('test-profiles'))throw Error('isolated profile required');
+const {app,BrowserWindow}=require('electron');
+const {FocusService}=require('../app/electron/build/focus/service');
+FocusService.prototype.status=()=>({configured:false});
+FocusService.prototype.today=async()=>[];FocusService.prototype.history=async()=>({records:[],missing:0});
+FocusService.prototype.dailyReviews=async()=>({reviews:{}});
+require('../app/electron/build/main');
+const {call}=require('../app/electron/src/assets/journey-client.cjs');
+const wait=ms=>new Promise(resolve=>setTimeout(resolve,ms));
+app.whenReady().then(async()=>{try{
+ const win=BrowserWindow.getAllWindows()[0],js=s=>win.webContents.executeJavaScript(s);
+ async function until(s){for(let i=0;i<100;i++){if(await js(s))return;await wait(100);}throw Error('timed out: '+s);}
+ await until("!!document.querySelector('.hd-trend .hd-entry')");
+ const query=(op,fields)=>({protocol:1,scope:'health',op,requestId:randomUUID(),...fields});
+ const at=new Date().toISOString();
+ const past=n=>new Date(Date.parse(at)-n*86400000).toISOString();
+ for(const entry of [{kind:'body',weight:72.4,at:past(5)},{kind:'body',weight:72.8,at:past(4)},{kind:'goals',weight:72,kcal:2000},{kind:'body',weight:73},{kind:'exercise',activity:'力量训练',minutes:40},{kind:'meal',name:'合成食物',carbs:200,protein:80,fat:40}]){
+   const reply=await call(query('record',{entry:{at,...entry}}),process.env.POMATEZ_PROFILE);assert.equal(reply.ok,true,JSON.stringify(reply));
+ }
+ await until("document.querySelectorAll('.hd-target').length===2 && document.querySelectorAll('.hd-stroke.intake circle').length===1");
+ assert.equal(await js("document.querySelectorAll('.hd-stroke.body circle').length"),3);
+ assert.equal(await js("document.querySelectorAll('.hd-stroke.body .hd-gap').length"),1);
+ assert.equal(await js("document.querySelectorAll('.hd-stroke.body .hd-real').length"),1);
+ assert.equal(await js("document.querySelectorAll('.sat-days .sat-empty').length"),45);
+ assert.ok([4,5].includes(await js("document.querySelectorAll('.sat-weekend').length")));
+ assert.equal(await js("document.querySelector('.begin-title').textContent"),'整理科研上下文');
+ await js("document.querySelector('.chip:not(:disabled)').click()");
+ await until("document.querySelector('.begin-title').textContent==='开始专注' && document.querySelector('.begin-sub').textContent.includes('已选')");
+ await js("document.querySelector('.chip:not(:disabled)').click()");
+ await until("document.querySelector('.begin-title').textContent==='整理科研上下文'");
+ await js("document.querySelector('.hd-range').click()");
+ await until("document.querySelector('.hd-probe').max==='60'");
+ await js("document.querySelector('.hd-range').click()");
+ await js("document.querySelector('.hd-key.body').click()");
+ await until("document.querySelector('.hd-key.body').textContent.includes('体脂率')");
+ await js("document.querySelector('.hd-key.body').click()");
+ async function score(meal,value){
+   await js("document.querySelectorAll('.sat-meals button')["+meal+"].click()");
+   await js("(()=>{const el=document.querySelector('#sat-score');Object.getOwnPropertyDescriptor(HTMLInputElement.prototype,'value').set.call(el,"+value+");el.dispatchEvent(new Event('input',{bubbles:true}))})()");
+   await until("document.querySelector('#sat-score').value==='"+value+"'");
+   if(value===12)assert.ok(await js("document.querySelector('.sat-info').textContent.includes('走动都难')"));
+   await js("document.querySelector('.sat-record').click()");
+   await until("document.querySelector('.sat-record').textContent==='已记'");
+ }
+ await score(0,0);await score(1,12);await score(2,7);
+ assert.deepEqual(await js("Array.from(document.querySelectorAll('.sat-days>div:last-child i'),i=>i.className)"),['sat-yellow','sat-red','sat-green']);
+ await score(0,7.1);
+ assert.equal(await js("document.querySelectorAll('.sat-days .sat-empty').length"),42);
+ await js("document.querySelector('.hd-entry').click()");
+ await until("!!document.querySelector('.hd-dialog[open]')");
+ await js("document.querySelector('.hd-dialog input[name=name]').value='第二餐';document.querySelector('.hd-dialog form').requestSubmit()");
+ await until("!document.querySelector('.hd-dialog')");
+ await js("document.querySelector('.hd-entry').click()");
+ await until("!!document.querySelector('.hd-dialog option[value]:not([value=\"\"])')");
+ await js("const sel=document.querySelector('.hd-dialog label select');sel.selectedIndex=1;sel.dispatchEvent(new Event('change',{bubbles:true}));");
+ await until("!!document.querySelector('.hd-dialog input[name=name]')?.readOnly");
+ await js("for(const [k,v] of Object.entries({carbs:10,protein:5,fat:2}))document.querySelector('.hd-dialog input[name='+k+']').value=v;document.querySelector('.hd-dialog form').requestSubmit()");
+ await until("!document.querySelector('.hd-dialog')");
+ const state=await call(query('read',{}),process.env.POMATEZ_PROFILE);assert.equal(state.entries.filter(e=>e.kind==='meal').length,2);
+ assert.equal(state.days[60].kcal,1558);
+ // Populate the previous fortnight only in the disposable fixture.
+ if(process.env.FARM_TEST_SCREENSHOT){
+   const marks=[7,7.3,7,8,7,7,6.8,7,10,7,7.5,7,8.2,7];
+   for(let i=1;i<=14;i++){
+     const entries=[];
+     if(![2,6,7,11].includes(i))entries.push({kind:'body',weight:73+Math.sin(i*1.42)*.45+i*.047});
+     if(![3,9,10].includes(i))entries.push({kind:'meal',name:'示例',kcal:1750+Math.round(Math.sin(i)*360)});
+     if(![1,4,8,9,13].includes(i))entries.push({kind:'exercise',activity:'快走',minutes:20+i*3%23});
+     for(const entry of entries){
+       const reply=await call(query('record',{entry:{at:past(i),...entry}}),process.env.POMATEZ_PROFILE);
+       assert.equal(reply.ok,true);
+     }
+     for(const [j,meal] of ['早餐','午餐','晚餐'].entries()){
+       const key='pomatez-focus-satiety-v1:'+state.days[60-i].day+':'+meal;
+       await js('localStorage.setItem('+JSON.stringify(key)+','+marks[(i+4*j)%14]+')');
+     }
+   }
+ }
+ win.webContents.reload();await until("document.querySelectorAll('.sat-days>div:last-child .sat-green').length===2");
+ await js("document.querySelectorAll('.sat-meals button')[1].click()");
+ await until("document.querySelector('#sat-score').value==='12'");
+ await js("document.querySelectorAll('.sat-meals button')[2].click()");
+ for(const [w,h] of [[1460,900],[860,760]]){
+   win.setSize(w,h);
+   await until(w<=900?"window.innerWidth<=900":"window.innerWidth>900");
+   await wait(250);
+   // In the narrow single-column layout the action bar sticks to the bottom.
+   // Check first-screen access, then scroll the farm into view before testing its entire geometry.
+   assert.ok(await js("document.querySelector('.hd-satiety').getBoundingClientRect().bottom<=document.querySelector('.action-bar').getBoundingClientRect().top+1"));
+   if(w<=900){await js("document.querySelector('.farm-field').scrollIntoView({block:'center',behavior:'instant'})");await wait(200);}
+   assert.ok(await js("document.querySelectorAll('.hd-goal')[0].getBoundingClientRect().bottom<document.querySelectorAll('.hd-goal')[1].getBoundingClientRect().top"));
+   const rects=await js("['.health-diary','.farm-field','.farm-scene','.action-bar'].map(s=>{const r=document.querySelector(s).getBoundingClientRect();return [r.top,r.bottom,r.height]})");
+   console.log('layout',w,h,JSON.stringify(rects));
+   assert.ok(await js("['.sat-days','.sat-row','.hd-satiety header','.hd-trend header'].every(s=>{const el=document.querySelector(s);return el.scrollWidth<=el.clientWidth+1})"));
+   if(process.env.FARM_TEST_SCREENSHOT)fs.writeFileSync(path.resolve('artifacts','health-'+w+'.png'),(await win.webContents.capturePage()).toPNG());
+   if(process.env.FARM_TEST_SCREENSHOT&&w===1460){
+     const box=await js("(()=>{const r=document.querySelector('.farm-field').getBoundingClientRect(),b=document.querySelector('.action-bar').getBoundingClientRect();return {x:Math.floor(r.x)-5,y:Math.floor(r.y)-5,width:Math.ceil(r.width)+10,height:Math.ceil(b.bottom-r.y)+10}})()");
+     fs.writeFileSync(path.resolve('artifacts','farm-186.png'),(await win.webContents.capturePage(box)).resize({width:1100}).toPNG());
+   }
+   assert.ok(rects[0][1]<=rects[2][0]+1 && rects[2][1]<=rects[1][1]+1 && rects[1][1]<=rects[3][0]+1,JSON.stringify(rects));
+ }
+ await js("document.querySelector('.btn-begin').click()");
+ await until("document.querySelector('.ct-name')?.textContent==='整理科研上下文'");
+ const task=await js("JSON.parse(localStorage.getItem('pomatez-focus-v1')).active.task");
+ assert.equal(task.projectType,'research');assert.equal(task.kind,'free');assert.equal(task.title,'整理科研上下文');
+ assert.equal(win.isVisible(),false);console.log('PASS real local client, manual meal and enrichment, refresh, reload, targets, satiety edits, days, scores, gaps, wide/narrow geometry, default research timer');app.exit(0);
+ }catch(e){console.error(e);app.exit(1);}});
+

@@ -19,6 +19,12 @@ memoryModule._compile(compiled, filename);
 const { PrefsRepository, PREFERENCES_TABLE, PREFERENCE_FIELDS, PREFERENCE_LIMITS,
   PREFERENCE_KEYS, WEIGHT_KEYS, validatePreferenceEntry, validatePreferenceValue, preferenceHeads } = memoryModule.exports;
 const clone = value => JSON.parse(JSON.stringify(value));
+test('legacy weight entries normalize to mood one while explicit zero survives validation',()=>{
+  const legacy=Object.fromEntries(WEIGHT_KEYS.filter(k=>k!=="mood").map(k=>[k,0.6]));
+  assert.deepEqual(validatePreferenceValue("weights",legacy),{...legacy,mood:1});
+  assert.equal(validatePreferenceValue("weights",{...legacy,mood:0}).mood,0);
+  assert.throws(()=>validatePreferenceValue("weights",{...legacy,mood:null}));
+});
 test('rest preference keeps v1 shape and minute units while accepting exact whole-second intervals',()=>{
  for(const seconds of [5,7,15,30,90,3600]){const value={quotaMinutes:60,supervise:true,pomodoroGoal:12,reminderMinutes:seconds/60};assert.deepEqual(validatePreferenceValue('rest',value),value);}
  for(const seconds of [0,4,5.5,3601])assert.throws(()=>validatePreferenceValue('rest',{quotaMinutes:60,supervise:true,pomodoroGoal:12,reminderMinutes:seconds/60}));

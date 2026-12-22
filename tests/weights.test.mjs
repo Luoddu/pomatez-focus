@@ -3,6 +3,14 @@ import assert from 'node:assert/strict';
 import { DEFAULT_WEIGHTS, WEIGHTS_KEY, effectiveCount, effectiveWeekCount, hasDiscountedRecords, formatEffective, validateWeights, loadWeights, saveWeights, effectiveRecords, effectiveToneRecords, tomatoWeight, effectiveTaskProgress } from '../app/renderer/src/focus/weights.js';
 const r = (n, type='misc', extra={}) => ({status:'saved',completedCount:n,task:{projectType:type},...extra});
 const weights = {...DEFAULT_WEIGHTS,misc:0.6};
+test('legacy saved weights keep all seven original rates and mood can be saved as zero',()=>{
+  const {mood,...legacy}={...weights,delivery:0.8,personal:0.7};
+  let data=JSON.stringify({version:1,weights:legacy});
+  const store={getItem:()=>data,setItem:(_,v)=>{data=v}};
+  assert.deepEqual(loadWeights(store),{...legacy,mood:1});
+  saveWeights(store,{...legacy,mood:0});
+  assert.deepEqual(loadWeights(store),{...legacy,mood:0});
+});
 test('research and discounted work preserve raw counts and durations while target uses 14 of 18',()=>{
   const records=[r(8,'research',{acceptedSeconds:12000}),r(10,'misc',{acceptedSeconds:15000})];
   const before=JSON.stringify(records);

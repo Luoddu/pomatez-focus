@@ -271,6 +271,10 @@ export function writeJourney(storage, plan, receipt) {
   if (raw !== value) storage.setItem(key, value);
   return valid;
 }
+export function journeyRecordSourceMatches(r, scope) {
+  return r.task?.source === "local" ||
+    (scope !== "local" && r.task?.source === "feishu" && r.task.sourceKey === scope);
+}
 function eligible(r, plan) {
   return (
     r &&
@@ -280,8 +284,7 @@ function eligible(r, plan) {
     r.completedCount <= 100 &&
     Number.isFinite(r.startedAt) &&
     journeyDay(r.startedAt) === plan.day &&
-    (r.task?.source === "local" ||
-      (plan.scope !== "local" && r.task?.source === "feishu" && r.task.sourceKey === plan.scope))
+    journeyRecordSourceMatches(r, plan.scope)
   );
 }
 export function completion(plan, records) {
@@ -307,6 +310,28 @@ const activeInJourney = (plan, active) => active &&
   Number.isFinite(active.startedAt) && journeyDay(active.startedAt) === plan.day &&
   (plan.scope === "local" ? active.task?.source === "local" :
     active.task?.source === "feishu" && active.task.sourceKey === plan.scope);
+// Stage rests sit after the stage's last tomato. Finishing that tomato alone
+// leaves its break available; a later focus or an actual break advances the view.
+export function occupiedRestStages(plan, done, active, rests) {
+  const slots = plan.stages.flatMap(stage => stage.slots);
+  const running = activeInJourney(plan, active)
+    ? slots.find(slot => slot.binding?.sessionId === active.id) || slots.find(slot => !slot.binding && !done[slot.id])
+    : null;
+  let focusPosition = 0, restPosition = -1;
+  slots.forEach((slot, index) => {
+    if (done[slot.id] || slot === running) focusPosition = index + 1;
+  });
+  for (const event of rests) {
+    if (journeyDay(event.startedAt) === plan.day) restPosition = Math.max(restPosition, event.afterCount);
+  }
+  const occupied = new Set();
+  let end = 0;
+  for (const stage of plan.stages) {
+    end += stage.slots.length;
+    if (end < focusPosition || end <= restPosition) occupied.add(stage.id);
+  }
+  return occupied;
+}
 // One pair per saved session, even when its tomatoes cross stage boundaries.
 export function journeySlotTimes(plan, records, active = null) {
   const done = completion(plan, records), slots = plan.stages.flatMap(s => s.slots);

@@ -16,6 +16,7 @@ import {
   journeyTimeline,
   journeyHour,
   journeySlotTimes,
+  occupiedRestStages,
   fitJourneyDay,
   moveSlot,
   resizeStages,
@@ -429,4 +430,19 @@ test("actual minute boundaries belong to a session, not invented per-tomato time
   assert.deepEqual(journeySlotTimes(p,[],active),{[filled[0].id]:{start}});
   assert.deepEqual(journeySlotTimes(p,[],{...active,task:{source:'feishu',sourceKey:'other'}}),{});
   assert.equal(JSON.stringify(r),JSON.stringify(JSON.parse(before).r));
+});
+
+test("actual focus and rest replace only occupied journey boundaries", () => {
+  const p = plan(), snapshot = JSON.stringify(p), [first,second] = p.stages;
+  const done = Object.fromEntries(first.slots.map(slot => [slot.id,record()]));
+  const used = (active=null, rests=[]) => [...occupiedRestStages(p,done,active,rests)];
+  assert.deepEqual(used(), []);
+  assert.deepEqual(used(null,[{startedAt:now,afterCount:4}]), [first.id]);
+  assert.deepEqual(used(null,[{startedAt:now-86400000,afterCount:7}]), []);
+  assert.deepEqual(used(record(0,{status:"active"})), [first.id]);
+  done[second.slots[0].id] = record();
+  assert.deepEqual(used(), [first.id]);
+  delete done[second.slots[0].id];
+  assert.deepEqual(used(), []);
+  assert.equal(JSON.stringify(p),snapshot);
 });

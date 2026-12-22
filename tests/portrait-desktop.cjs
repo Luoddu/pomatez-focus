@@ -117,10 +117,12 @@ app
       const grid=getComputedStyle(document.querySelector('.right-col'));
       const farm=document.querySelector('.farm-field').getBoundingClientRect();
       const bar=getComputedStyle(document.querySelector('.action-bar'));
-      const stats=[...document.querySelectorAll('.stat')];
+      const stats=[...document.querySelectorAll('.overview-metric')];
       const statHeights=stats.map(s=>Math.round(s.getBoundingClientRect().height));
       const statAlign=getComputedStyle(stats[0]).textAlign;
-      const fonts=stats.map(s=>getComputedStyle(s.querySelector('strong')).fontSize);
+      const fonts=stats.slice(0,3).map(s=>getComputedStyle(s.querySelector('strong')).fontSize);
+      const rhythm=rcNode=>[...rcNode.querySelector('.rhythm-dashboard').children].map(el=>el.getBoundingClientRect());
+      const [rest,sleep]=rhythm(document.querySelector('.right-col'));
       const cell=document.querySelector('.hm-cell').getBoundingClientRect();
       const hm=document.querySelector('.hm-grid').getBoundingClientRect();
       const sc=document.querySelector('.hm-scroll').getBoundingClientRect();
@@ -150,7 +152,9 @@ app
         recordScrollLeft:recEl.scrollLeft,recordScrollMax:recEl.scrollWidth-recEl.clientWidth,
         firstIsToday:days[0].classList.contains('is-today'),
         rightDisplay:getComputedStyle(rc).display,
-        sideBySide:Math.abs(r[0].top-r[1].top)<=2&&r[1].left>r[0].left+50,
+        sideBySide:Math.abs(rest.top-sleep.top)<=2&&sleep.left>=rest.right-1,
+        calendarBelow:r[1].top>=Math.max(rest.bottom,sleep.bottom)-1&&Math.abs(r[1].width-rcRect.width)<=2,
+        fourCounts:stats.length===4&&stats.every(s=>s.scrollWidth<=s.clientWidth+1&&Math.abs(s.getBoundingClientRect().top-stats[0].getBoundingClientRect().top)<2),
         recordsFullWidth:Math.abs(r[2].width-rcRect.width)<=2&&r[2].top>r[0].top+50,
         taskFont:getComputedStyle(document.querySelector('.task:not(.complete) .task-name')).fontSize,
         doneFont:(document.querySelector('.task.complete .task-name')?getComputedStyle(document.querySelector('.task.complete .task-name')).fontSize:null),
@@ -162,10 +166,12 @@ app
         todayEmpty:days[0].querySelectorAll('.record').length===0};
     })()`);
     check(
-      "portrait main stacks; left stats and right calendar stay side by side",
+      "portrait stacks overview, paired rest and sleep, full-width calendar and records",
       () => {
         assert.equal(portrait.direction, "column");
-        assert.equal(portrait.columns, 3);
+        assert.equal(portrait.columns, 2);
+        assert.ok(portrait.calendarBelow,JSON.stringify(portrait));
+        assert.ok(portrait.fourCounts,JSON.stringify(portrait));
         assert.equal(portrait.rightDisplay, "grid");
         assert.equal(
           portrait.sideBySide,
@@ -355,13 +361,10 @@ app
       () => {
         assert.equal(landscape.cellSize, 13);
         assert.equal(landscape.recordsDisplay, "block");
-        assert.ok(
-          ["left", "start"].includes(landscape.statAlign),
-          landscape.statAlign
-        );
+        assert.equal(landscape.statAlign, "center");
         assert.deepEqual(
           landscape.fonts.sort(),
-          ["28px"],
+          ["36px"],
           JSON.stringify(landscape.fonts)
         );
       }

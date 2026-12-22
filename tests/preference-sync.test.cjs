@@ -35,6 +35,27 @@ test('offline concurrent same group changes remain visible, local resolution is 
 test('lost write response restart reuses exact durable id; no duplicate event',async()=>{
  const cloud=[],a=device(cloud);await a.sync.synchronize(true);a.values.weights.misc=.6;a.lose=true;await a.sync.synchronize();const id=a.writes.at(-1).id;assert.equal(a.status.pending,1);a.sync.stop();a.sync=a.create();await a.sync.synchronize();assert.equal(cloud.filter(e=>e.id===id).length,1);assert.equal(a.status.pending,0);
 });
+test('upgrading a seven-rate outbox acknowledges its original upload after a lost reply',async()=>{
+  const cloud=[], a=device(cloud);
+  await a.sync.synchronize(true);
+  a.values.weights.misc=0.6;
+  a.lose=true;
+  await a.sync.synchronize();
+  a.sync.stop();
+  const key='pomatez-focus-preference-sync-v1:base-A';
+  const cache=JSON.parse(a.storage.getItem(key));
+  const uploaded=cache.pending.weights.id;
+  delete cache.baseline.weights.value.mood;
+  delete cache.pending.weights.value.mood;
+  a.storage.setItem(key,JSON.stringify(cache));
+  const writes=a.writes.length;
+  a.sync=a.create();
+  await a.sync.synchronize();
+  assert.equal(a.status.pending,0);
+  assert.deepEqual(a.status.conflicts,[]);
+  assert.equal(a.writes.length,writes);
+  assert.deepEqual(JSON.parse(a.storage.getItem(key)).baseline.weights.ids,[uploaded]);
+});
 test('cloud choice apply failure retains pending until restart application succeeds; never publishes stale local',async()=>{
  const cloud=[],a=device(cloud);a.values.weights.misc=.6;await a.sync.synchronize(true);const b=device(cloud);await b.sync.synchronize();b.failApply=true;await b.sync.synchronize(false,{key:'weights',entryId:preferenceHeads(cloud,'weights')[0].id});assert.equal(b.status.pending,1);assert.equal(b.values.weights.misc,1);const before=cloud.length;b.sync.stop();b.sync=b.create();await b.sync.synchronize();assert.equal(cloud.length,before);assert.equal(b.status.pending,1);b.failApply=false;await b.sync.synchronize();assert.equal(b.values.weights.misc,.6);assert.equal(b.status.pending,0);assert.equal(cloud.length,before);
 });

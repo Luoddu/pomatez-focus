@@ -5,6 +5,7 @@ export type ProjectType =
   | "longterm"
   | "software"
   | "personal"
+  | "mood"
   | "misc";
 export type FocusProject = {
   id: string;
@@ -18,6 +19,7 @@ export type FocusTask = {
   description?: string;
   source: "local" | "feishu";
   planId?: string;
+  planDay?: number;
   taskId?: string;
   projectEditable?: boolean;
   sourceKey?: string;
@@ -25,6 +27,8 @@ export type FocusTask = {
   // free=自由番茄；done=今日已全部完成的占位行；pending=± 乐观更新的临时行
   kind?: "free" | "done" | "pending";
   creditedSeconds?: number;
+  carryFrom?: string;
+  carryInSeconds?: number;
   goalSeconds?: number;
   appliedSessionIds?: string[];
   // 已收 x/y：x=今日已完成番茄，y=今日计划总数（含已完成+待办）
@@ -71,12 +75,14 @@ export type FocusSession = {
   plannedSeconds: number;
   elapsedSeconds: number;
   acceptedSeconds?: number;
+  carryOutSeconds?: number;
   completedCount?: number;
   status: "active" | "paused" | "review" | "saved";
   recovered?: boolean;
   syncTarget?: "plan";
   syncedPlanId?: string;
   cloudSynced?: boolean;
+  cloudRowMissing?: boolean;
   // User-picked category is independent of the frozen project snapshot.
   colorOverride?: ProjectType;
   colorRevision?: number;
@@ -142,8 +148,10 @@ export function advanceSession(
 }
 
 export function timeParts(session: FocusSession) {
-  const credit=session.task.creditedSeconds || 0,goal=session.task.goalSeconds || session.plannedSeconds;
-  const remainingGoal = credit>0&&credit<goal?goal-credit:session.plannedSeconds;
+  const goal=session.task.goalSeconds || session.plannedSeconds;
+  const prior=session.task.creditedSeconds || 0;
+  const credit=(prior < goal ? prior : 0) + (session.task.carryInSeconds || 0);
+  const remainingGoal = Math.max(0,goal-credit);
   return {
     remaining: Math.max(
       0,
@@ -157,6 +165,16 @@ export function timeParts(session: FocusSession) {
   };
 }
 
+export function finishChoices(session: FocusSession) {
+  const goal=session.task.goalSeconds || session.plannedSeconds;
+  const prior=session.task.creditedSeconds || 0;
+  const credit=(prior < goal ? prior : 0) + (session.task.carryInSeconds || 0);
+  const seconds=Math.floor(session.elapsedSeconds);
+  const count=Math.floor((seconds+credit)/goal);
+  const remainder=(seconds+credit)%goal;
+  return {seconds,count,remainder,wholeSeconds:Math.max(0,seconds-remainder)};
+}
+
 export function cutSession(session:FocusSession,seconds:number,mood?:number):FocusSession {
   const parts=timeParts(session),remainingGoal=parts.base+parts.remaining;
   if(seconds<=0 || seconds>=remainingGoal)throw Error("切断仅保存尚未完成的一段，请记录有效的部分时长");
@@ -167,7 +185,8 @@ export function confirmSession(
   session: FocusSession,
   acceptedSeconds: number,
   completedCount: number,
-  mood?: number
+  mood?: number,
+  carry = false
 ): FocusSession {
   if (session.status !== "review")
     throw new Error("Session is not awaiting confirmation");
@@ -188,9 +207,14 @@ export function confirmSession(
   if (mood !== undefined && !validMood(mood)) {
     throw new Error("感受评级必须是 -2 到 2 的整数");
   }
+  const split = finishChoices(session);
+  if (carry && (acceptedSeconds !== split.seconds || completedCount !== split.count || !completedCount || !split.remainder)) {
+    throw new Error("请按实际时长确认结转");
+  }
   return {
     ...session,
     acceptedSeconds,
+    ...(carry ? {carryOutSeconds:split.remainder} : {}),
     // 番茄数由 review 屏快选确认（默认值按分钟/番茄时长自动累计）；
     // 原表行的“已完成”勾选仍由 mergePlan 的分钟台账独立推导，与此数无关
     completedCount,

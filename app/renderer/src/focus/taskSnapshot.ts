@@ -1,4 +1,5 @@
 import type { FocusTask } from "./session";
+import { PROJECT_TYPES } from "./classification.js";
 
 export const TASK_SNAPSHOT_KEY = "pomatez-task-snapshot-v1";
 type Storage = Pick<globalThis.Storage, "getItem" | "setItem">;
@@ -29,14 +30,7 @@ function cleanRows(value: unknown, sourceKey: string): FocusTask[] {
       (v.quadrant !== undefined &&
         !["iu", "inu", "uni", "unu"].includes(v.quadrant)) ||
       (v.projectType !== undefined &&
-        ![
-          "research",
-          "delivery",
-          "longterm",
-          "software",
-          "personal",
-          "misc",
-        ].includes(v.projectType))
+        !PROJECT_TYPES.includes(v.projectType))
     )
       throw Error("Invalid task");
     ids.add(v.id);

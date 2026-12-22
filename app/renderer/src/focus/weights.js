@@ -1,14 +1,14 @@
-import { recordCategory } from "./classification.js";
+import { PROJECT_TYPES, recordCategory } from "./classification.js";
 
 export const WEIGHTS_KEY = "pomatez-focus-tomato-weights-v1";
-export const WEIGHT_CATEGORIES = ["research", "delivery", "longterm", "software", "personal", "misc", "unclassified"];
+export const WEIGHT_CATEGORIES = [...PROJECT_TYPES, "unclassified"];
 export const DEFAULT_WEIGHTS = Object.freeze(Object.fromEntries(WEIGHT_CATEGORIES.map(k => [k, 1])));
 
 export function validateWeights(value) {
   if (!value || typeof value !== "object" || Array.isArray(value)) throw Error("番茄比例配置无效");
   const result = {};
   for (const key of WEIGHT_CATEGORIES) {
-    const n = value[key];
+    const n = key === "mood" && !Object.prototype.hasOwnProperty.call(value, key) ? DEFAULT_WEIGHTS.mood : value[key];
     if (typeof n !== "number" || !Number.isFinite(n) || n < 0 || n > 1 || Math.abs(n * 100 - Math.round(n * 100)) > 1e-7)
       throw Error("每项比例须为 0–1，最多两位小数");
     result[key] = Math.round(n * 100) / 100;

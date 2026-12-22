@@ -102,6 +102,8 @@ app.whenReady().then(async () => {
       ),
       3
     );
+    assert.equal(await js('!!document.querySelector(".completion-status")'),false);
+    await js(`document.querySelector('[aria-label="同步队列"]').click()`);
     assert.match(
       await js(
         'document.querySelector(".completion-status").textContent'
@@ -142,6 +144,8 @@ app.whenReady().then(async () => {
     );
     // Failed intent persists across renderer restart; it is not silently replayed.
     win.webContents.reload();
+    await until(()=>js(`!!document.querySelector('[aria-label="同步队列"]')`));
+    await js(`document.querySelector('[aria-label="同步队列"]').click()`);
     await until(() =>
       js('!!document.querySelector(".completion-status button")')
     );

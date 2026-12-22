@@ -55,6 +55,7 @@ export function bindQuickTask(
   return {
     ...row,
     creditedSeconds: task.creditedSeconds,
+    ...(task.carryFrom ? {carryFrom:task.carryFrom,carryInSeconds:task.carryInSeconds} : {}),
     goalSeconds: task.goalSeconds,
   };
 }

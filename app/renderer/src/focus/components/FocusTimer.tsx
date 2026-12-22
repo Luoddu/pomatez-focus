@@ -29,7 +29,8 @@ export default function FocusTimer({
 }) {
   const parsed = parseTitle(active.task.title);
   const quadrant = quadrantMeta(active.task.quadrant);
-  const carried=partialProgress(active.task,active.plannedSeconds).credit;
+  const carried = partialProgress(active.task, active.plannedSeconds).credit;
+  const totalSeconds = carried + active.elapsedSeconds;
   const plannedMinutes = Math.round(active.plannedSeconds / 60);
   // 「结束」二次确认防误触：第一次进入确认态，3 秒不点自动还原；再点才真结束
   const [confirming, setConfirming] = useState(false);
@@ -170,20 +171,20 @@ export default function FocusTimer({
           size={300}
           stroke={16}
           tone={ringTone}
-          progress={(carried+active.elapsedSeconds) / active.plannedSeconds}
+          progress={totalSeconds / active.plannedSeconds}
           className={active.status === "paused" ? "is-paused" : ""}
         >
           <div className="ring-time" data-testid="time">
             {shownTime}
           </div>
           <div className="ring-note">{note}</div>
-          {carried>0&&<div className="ring-elapsed partial-note">接续 · 之前已投入 {clock(carried)}</div>}
-          {/* 攒满一个番茄后才亮出「已专注」，此前的每一分钟保持安静 */}
-          {active.elapsedSeconds >= active.plannedSeconds && (
+          {totalSeconds >= active.plannedSeconds && (carried > 0 ? (
+            <div className="ring-elapsed partial-note">接续，本次共投入 {clock(active.elapsedSeconds)}</div>
+          ) : (
             <div className="ring-elapsed">
               已专注 {clock(active.elapsedSeconds)}
             </div>
-          )}
+          ))}
         </Ring>
         <div className="timing-buttons">
           <button

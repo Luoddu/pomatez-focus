@@ -5,6 +5,7 @@ export const PROJECT_TYPES = [
   "software",
   "personal",
   "misc",
+  "mood",
 ];
 export const recordCategory = (record) =>
   record.colorOverride || record.task.projectType || "unclassified";

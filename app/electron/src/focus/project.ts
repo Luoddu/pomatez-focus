@@ -5,10 +5,11 @@ export const PROJECT_TYPES = [
   "software",
   "personal",
   "misc",
+  "mood",
 ] as const;
 export type ProjectType = typeof PROJECT_TYPES[number];
 
-// Only the six existing project-type options are recognized. An unknown or
+// Only known project-type options are recognized. An unknown or
 // ambiguous value must not silently recolor historical work.
 export function projectTypeOf(label: string): ProjectType | undefined {
   const value = label.trim();
@@ -20,6 +21,7 @@ export function projectTypeOf(label: string): ProjectType | undefined {
     [/短线/, "software"],
     [/个人生活/, "personal"],
     [/杂事/, "misc"],
+    [/^心情(?:番茄)?$/, "mood"],
   ] as [RegExp, ProjectType][])
     if (pattern.test(value)) matches.push(type);
   return matches.length === 1 ? matches[0] : undefined;

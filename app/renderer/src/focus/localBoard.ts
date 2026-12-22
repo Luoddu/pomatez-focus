@@ -1,9 +1,7 @@
 import type { FocusTask, FocusSession } from "./session";
 
-export const sameTask = (a: FocusTask, b: FocusTask) => a.source === b.source &&
-  (a.sourceKey || "") === (b.sourceKey || "") &&
-  (a.taskId || (a.quickTask ? `quick-${a.quickTask.id}` : a.id)) ===
-  (b.taskId || (b.quickTask ? `quick-${b.quickTask.id}` : b.id));
+import {sameTask, slotNumber} from "./taskSlots.js";
+export {sameTask} from "./taskSlots.js";
 
 // Project saved local results over the last task snapshot. Never mark the
 // underlying plan/cloud receipt as synced merely to update the screen.
@@ -11,13 +9,11 @@ export function projectLocalCompletion(tasks: FocusTask[], records: FocusSession
   const end = new Date(day); end.setDate(end.getDate() + 1);
   const saved = records.filter(r => r.status === "saved" && r.startedAt >= day && r.startedAt < end.getTime());
   const completed = new Set<string>();
-  // Appended quickTask.sequence is the receipt-local index (usually 1), not
-  // the task-wide ordinal. Keep it intact for binding; use the plan title here.
-  const sequence = (task: FocusTask) => Number(task.title.match(/第\s*(\d+)\s*个番茄\s*$/)?.[1] || 0) || task.quickTask?.sequence || 0;
+
   for (const record of saved) {
-    const start = sequence(record.task), count = record.completedCount || 0;
+    const start = slotNumber(record.task), count = record.completedCount || 0;
     if (start && count > 1) for (const task of tasks) {
-      const n=sequence(task);
+      const n=slotNumber(task);
       if (sameTask(task,record.task) && n >= start && n < start+count) completed.add(task.id);
     }
   }

@@ -1,6 +1,25 @@
 import type { FocusSession } from "./session";
 import { mergeRecordColor } from "./classification.js";
 
+// A historical pull may finish after a newer local write or after a cloud move.
+export function historyChanges(before:Map<string,FocusSession>, currentRows:FocusSession[], source:string,
+  remote:{records:FocusSession[];planIds?:string[]}) {
+  const current=new Map(currentRows.map(r=>[r.id,r]));
+  const unchanged=(id:string)=>before.get(id)===current.get(id);
+  const incoming=remote.records.filter(r=>unchanged(r.id) && current.get(r.id)?.sync!=="pending");
+  const missing=new Set<string>();
+  if(Array.isArray(remote.planIds)) {
+    const present=new Set(remote.planIds);
+    for(const r of currentRows) {
+      const planId=r.syncedPlanId || r.task.planId;
+      if(unchanged(r.id) && r.cloudSynced && r.task.sourceKey===source && planId && !present.has(planId))
+        missing.add(r.id);
+    }
+    for(const r of incoming) if((r.revision || 0)>=(current.get(r.id)?.revision || 0)) missing.delete(r.id);
+  }
+  return {incoming,missing};
+}
+
 // Merge by immutable session identity. Never replace the active timer or erase
 // local-only/other-Base history because a remote response omitted it.
 export function mergeCloudRecords(
@@ -43,6 +62,13 @@ export function mergeCloudRecords(
       if (!Number.isInteger(incomingRevision) || incomingRevision < 0)
         throw Error("云端记录版本无效");
       if (incomingRevision < oldRevision) continue;
+      // Carry is a local timer balance. The cloud archive contains actual
+      // minutes and counts only, including when we read our own write back.
+      if (old.carryOutSeconds && old.acceptedSeconds === r.acceptedSeconds &&
+          old.completedCount === r.completedCount && old.task.id === r.task.id)
+        r = {...r, carryOutSeconds:old.carryOutSeconds};
+      if (old.task.carryFrom)
+        r = {...r, task:{...r.task,carryFrom:old.task.carryFrom,carryInSeconds:old.task.carryInSeconds}};
       if (incomingRevision > oldRevision) {
         const matchesTask = (task: FocusSession["task"]) =>
           [

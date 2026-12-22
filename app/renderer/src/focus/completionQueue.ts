@@ -71,6 +71,11 @@ export class CompletionQueue {
       throw Error("任务来源已改变，请刷新后重试。");
     if (wholeTask && (!task.taskId || task.quickTask || task.kind === "free")) throw Error("任务尚未绑定，不能完成整个任务");
     const planId = task.planId || task.id;
+    const failed=wholeTask && this.entries.find(e=>e.sourceKey===sourceKey && e.wholeTask && e.task.taskId===task.taskId && e.state==="failed");
+    if(failed){
+      this.save(this.entries.map(e=>e===failed?{...e,state:"pending",error:undefined}:e));
+      return;
+    }
     if (
       this.entries.some(
         (e) => e.sourceKey === sourceKey && !!e.wholeTask === wholeTask &&
@@ -83,11 +88,11 @@ export class CompletionQueue {
       { sourceKey, planId, task, state: "pending", ...(wholeTask ? {wholeTask:true as const} : {}) },
     ]);
   }
-  retry(sourceKey: string) {
+  retry(sourceKey: string, matches: (message?: string) => boolean = () => true) {
     if (this.storageError) throw Error(this.storageError);
     this.save(
       this.entries.map((e) =>
-        e.sourceKey === sourceKey && e.state === "failed"
+        e.sourceKey === sourceKey && e.state === "failed" && matches(e.error)
           ? { ...e, state: "pending", error: undefined }
           : e
       )
@@ -112,7 +117,7 @@ export class CompletionQueue {
     const entries = this.entries.filter(
       (e) => e.sourceKey === sourceKey
     );
-    const whole = new Set(entries.filter(e=>e.wholeTask).map(e=>e.task.taskId));
+    const whole = new Set(entries.filter(e=>e.wholeTask && e.state!=="failed").map(e=>e.task.taskId));
     rows = rows.filter(t=>(t.sourceKey && t.sourceKey !== sourceKey) || !whole.has(t.taskId));
     const hidden = new Set(entries.filter(e=>!e.wholeTask).map((e) => e.planId));
     const counts = new Map<string, number>();
