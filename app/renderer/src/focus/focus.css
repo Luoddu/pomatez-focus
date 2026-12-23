@@ -2241,18 +2241,19 @@ input:focus-visible {
   display: flex;
   flex-direction: column;
   min-height: min-content;
-  padding: 12px 15px;
+  --farm-header-height: 32px;
   container: farm / inline-size;
 }
 .farm-layout {
   display: grid;
-  grid-template-columns: minmax(0, 2.1fr) minmax(265px, 1fr);
-  gap: 15px;
+  grid-template-columns: minmax(0, 2fr) minmax(280px, 1fr);
+  gap: 14px;
   flex: 1;
 }
 .farm-layout:has(> .health-diary:empty) { grid-template-columns: 1fr; }
 .farm-garden {
   min-width: 0;
+  padding: 9px 15px 12px;
   display: flex;
   flex-direction: column;
   container: garden / inline-size;
@@ -4789,49 +4790,42 @@ button.stats-range-label:hover {
 .journey-break-choice small { position:absolute; right:1px; bottom:0; font-size:8px; line-height:10px; }
 .journey-template-bottom > span { margin-left:auto; color:var(--muted); }
 .journey-template-editor .journey-dialog-actions { flex-wrap:wrap; font-size:12px; }
-.farm-toolbar { display:flex; align-items:center; justify-content:space-between; flex-wrap:wrap; gap:6px 10px; }
+.farm-toolbar { display:flex; align-items:center; flex-wrap:wrap; gap:6px 14px; }
+.farm-heading { min-height:var(--farm-header-height); }
 .farm-toolbar .home-notes-heading { margin-left:auto; }
 .farm-heading .term-pill { font-size:11px; padding:1px 8px; }
 .farm-caption {
-  display:grid;
-  grid-template-columns: minmax(0, 1fr) minmax(0, 1fr);
-  align-items:center;
-  padding:9px 0 0;
+  flex:1 1 160px;
+  min-width:0;
   color:var(--text);
-  font-size:12px;
+  font-size:11px;
   font-variant-numeric:tabular-nums;
 }
-.farm-caption strong { font-size:16px; line-height:1.3; }
 .farm-total-progress.stat-totalbar {
   display:grid;
   grid-template-columns:auto minmax(0,1fr) auto;
-  padding:0 16px 0 2px;
+  padding:0;
   gap:0 8px;
 }
-.farm-pile-text { grid-column:1/-1; }
+.farm-pile-text { grid-column:1/-1; line-height:16px; text-align:center; white-space:nowrap; }
 .farm-pile-text small { color:var(--muted); font-size:10px; }
-.farm-pile-text .stb-current { position:static; background:none; color:#ae6813; padding:0; }
+.farm-pile-text .stb-current { position:static; background:none; color:#ae6813; padding:0; font-size:14px; line-height:16px; }
 .farm-total-progress .stb-track { height:4px; }
 .farm-total-progress .stb-from, .farm-total-progress .stb-to { font-size:10px; align-self:end; line-height:1; }
-.farm-week {
-  display:flex;
-  flex-direction:column;
-  gap:3px;
-  padding-left:16px;
-  border-left:1px solid var(--border);
+@container garden (max-width:510px) {
+  .farm-toolbar { gap:2px 6px; }
+  .farm-caption { order:1; flex-basis:100%; }
+  .farm-caption .farm-total-progress { grid-template-columns:auto auto minmax(0,1fr) auto; gap:6px; }
+  .farm-pile-text { grid-column:auto; }
+  .farm-toolbar .home-notes-panel,.farm-toolbar > .focus-capture { order:2; }
 }
-.farm-week strong { color:#248059; }
-.farm-week span + span { color:var(--muted); font-size:11px; }
 @container garden (max-width:395px) {
   .farm-heading { gap:5px; }
   .farm-heading .term-pill { padding:1px 5px; font-size:10px; }
   .farm-toolbar .home-notes-heading { gap:4px; }
   .farm-toolbar .home-notes-heading button { font-size:11px; padding:2px; }
-  .farm-caption { grid-template-columns: minmax(0,1fr) auto; font-size:11px; }
-  .farm-week { padding-left:10px; }
-  .farm-total-progress.stat-totalbar { padding-right:10px; }
 }
-@container farm (max-width:565px) {
+@container farm (max-width:600px) {
   .farm-layout { grid-template-columns: minmax(0, 1fr); gap:10px; }
 }
 /* The dashboard's fixed-width records column leaves a narrow band just

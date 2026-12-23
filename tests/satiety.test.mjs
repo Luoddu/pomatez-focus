@@ -34,7 +34,11 @@ test('ratings are separate by day and meal, explicit zero is recorded, edits rep
 
 test('weekends and score limits',()=>{
   assert.deepEqual(['2026-12-18','2026-12-19','2026-12-20','2026-12-21'].map(weekend),[false,true,true,false]);
-  assert.deepEqual([0,4.9,5,6.4,7,7.5,7.6,8.9,9.9,10,12].map(satietyTone),['light','light','green','green','green','green','red','red','red','warning','warning']);
+  assert.deepEqual([0,4.9,5,6.4,7,7.5,7.6,8.9,9,9.1,9.9,10,12].map(satietyTone),['light','light','green','green','green','green','yellow','yellow','yellow','red','red','warning','warning']);
+  assert.equal(satietyColor(7.6),satietyColor(9));
+  assert.equal(satietyLabel(9),'有点饱');
+  assert.equal(satietyLabel(9.1),'过饱');
+  assert.equal(new Set([4.9,5,7.6,9.1,10].map(satietyColor)).size,5);
   assert.equal(satietyColor(5),satietyColor(7.5));
   assert.equal(satietyLabel(5),'适中');
   assert.equal(new Set(Array.from({length:21},(_,i)=>satietyColor(10+i/10))).size,21);

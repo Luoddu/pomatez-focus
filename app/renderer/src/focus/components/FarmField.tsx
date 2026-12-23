@@ -1113,9 +1113,9 @@ export default function FarmField({
         (i < harvest.bonus % harvest.plants ? 1 : 0)
       : 0;
   return (
-    <div className="card farm-field">
+    <div className="farm-field">
       <div className="farm-layout">
-      <section className="farm-garden" aria-label="番茄农场">
+      <section className="card farm-garden" aria-label="番茄农场">
       <div className="farm-toolbar">
       <div className="farm-heading">
         <h3>番茄农场</h3>
@@ -1129,6 +1129,9 @@ export default function FarmField({
         >
           {term.emoji} {term.name} · 第 {term.dayOfTerm} 天
         </span>
+      </div>
+      <div className="farm-caption">
+        <FarmProgress total={effectiveTotal} effective={effectiveTotal !== total}/>
       </div>
       {capture}
       </div>
@@ -1357,13 +1360,6 @@ export default function FarmField({
           <TermOverlayLayer overlay={overlay} />
           <Pile total={effectiveTotal} toneAt={pileTone} />
         </svg>
-      </div>
-      <div className="farm-caption">
-        <FarmProgress total={effectiveTotal} effective={effectiveTotal !== total}/>
-        <div className="farm-week">
-          <span>本周收获 <strong>{formatEffective(week)}</strong> 个</span>
-          <span>{harvest.plants ? harvest.stage + ' · 田里 ' + harvest.plants + ' 株' : '本周尚未播种'}</span>
-        </div>
       </div>
       </section>
       <HealthDiary />

@@ -32,7 +32,8 @@ app.whenReady().then(async()=>{
   assert.equal(await js(`document.querySelector('[data-stat="今日番茄"]').title`),'按有效番茄比例折算');
   assert.equal(await js("document.querySelector('.farm-pile-text small').textContent.trim()"),'有效番茄');
   assert.match(await js("document.querySelector('.record-day.is-today .day-total').textContent"),/共 14 个番茄/);
-  assert.match(await js("document.querySelector('.farm-caption').textContent"),/本周收获 14 个/);
+  assert.equal(await js("document.querySelector('.farm-week')===null"),true);
+  assert.match(await js("document.querySelector('.farm-scene').getAttribute('aria-label')"),/本周收获 14 个/);
   assert.match(await js("document.querySelector('.farm-caption').textContent"),/累计收获 14/);
   assert.match(await js("document.querySelector('.farm-pile-text').textContent"),/累计收获 14/);
   assert.equal(await js("[...document.querySelectorAll('.record .r-sub')].some(e=>e.textContent.includes('有效 6 个'))"),true);
@@ -44,7 +45,7 @@ app.whenReady().then(async()=>{
   const fractionLoaded=new Promise(r=>win.webContents.once('did-finish-load',r));win.webContents.reload();await fractionLoaded;await wait(350);
   assert.equal(await js(`document.querySelector('[data-stat="今日番茄"] strong').textContent`),'14.4');
   assert.match(await js(`document.querySelector('.record-day.is-today .day-total').textContent`),/共 14.4 个番茄/);
-  assert.match(await js(`document.querySelector('.farm-caption').textContent`),/本周收获 14.4 个/);
+  assert.match(await js(`document.querySelector('.farm-scene').getAttribute('aria-label')`),/本周收获 14.4 个/);
   assert.match(await js(`document.querySelector('.farm-pile-text').textContent`),/累计收获 14.4/);
   await js(`document.querySelector('button[aria-label="专注统计"]').click()`);await wait(100);
   assert.equal(await js(`document.querySelector('.stats-summary .st-row .st-value strong').textContent`),'14.4');

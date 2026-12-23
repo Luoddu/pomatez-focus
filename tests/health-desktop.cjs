@@ -66,7 +66,9 @@ app.whenReady().then(async()=>{try{
  await score(0,5);await score(2,7.5);
  assert.ok(await js("document.querySelector('.sat-info').textContent.includes('适中 2 / 3 餐')"));
  await score(0,7.6);await score(1,9.9);
- assert.deepEqual(await dots(),['sat-red','sat-red','sat-green']);
+ assert.deepEqual(await dots(),['sat-yellow','sat-red','sat-green']);
+ await score(0,9);await score(1,9.1);
+ assert.deepEqual(await dots(),['sat-yellow','sat-red','sat-green']);
  assert.equal(await js("document.querySelector('.sat-days').textContent.includes('!')"),false);
  const reds=[];
  for(const n of [10,11,12]){
@@ -92,9 +94,15 @@ app.whenReady().then(async()=>{try{
  assert.equal(state.days[60].kcal,1558);
  // Populate the previous fortnight only in the disposable fixture.
  if(process.env.FARM_TEST_SCREENSHOT){
+   FocusService.prototype.status=()=>({configured:true,sourceKey:'synthetic'});
+   FocusService.prototype.generateToday=async()=>({created:0});
+   FocusService.prototype.projects=async()=>({sourceKey:'synthetic',projects:[]});
+   FocusService.prototype.sync=async()=>({synced:true});
    const sample=(id,count,startedAt)=>({id,task:{id,title:'模拟专注',source:'local',projectType:'research'},startedAt,endedAt:startedAt+count*1500000,
      plannedSeconds:1500,elapsedSeconds:count*1500,acceptedSeconds:count*1500,completedCount:count,status:'saved',sync:'local'});
    const records=[sample('garden-week',39,Date.now()-60000),sample('garden-past',1131,Date.parse(past(50)))];
+   FocusService.prototype.history=async()=>({sourceKey:'synthetic',records,missing:0});
+   FocusService.prototype.archiveHistory=async r=>({...r,sync:'synced',cloudSynced:true});
    // Seed after the outgoing test window has persisted its previous timer.
    await js("window.addEventListener('beforeunload',()=>localStorage.setItem('pomatez-focus-v1',"+JSON.stringify(JSON.stringify({active:null,records}))+"),{once:true})");
    const marks=[7,5,4.5,8,7,7,6.8,7,10,7,7.5,7,9.4,7];
@@ -120,9 +128,11 @@ app.whenReady().then(async()=>{try{
  assert.deepEqual(await dots(),['sat-green','sat-warning','sat-green']);
  if(process.env.FARM_TEST_SCREENSHOT){
    await until("document.querySelector('.farm-pile-text .stb-current')?.textContent==='1170'");
-   await js("document.querySelectorAll('.sat-meals button')[2].click()");
+   await score(2,7.6);
+   await until("!!document.querySelector('.home-notes-heading') && !!document.querySelector('.sat-row.sat-yellow')");
+   assert.ok(await js("getComputedStyle(document.querySelector('.sat-row svg circle')).fill===getComputedStyle(document.querySelector('.sat-days>div:last-child i.sat-yellow')).backgroundColor"));
  }
- for(const [w,h] of [[1460,900],[1100,820],[860,760]]){
+ for(const [w,h] of [[1460,900],[1350,760],[1100,820],[860,760]]){
    win.setSize(w,h);
    await until(w<=900?"window.innerWidth<=900":"window.innerWidth>900");
    await wait(750);
@@ -135,20 +145,32 @@ app.whenReady().then(async()=>{try{
    const [garden,meal,trend,field,scene,bar,caption]=rects;
    console.log('layout',w,h,JSON.stringify(rects));
    assert.ok(garden[2]<=meal[0] && garden[2]<=trend[0] && meal[3]<trend[1]);
-   assert.ok(scene[3]<=caption[1]+1 && caption[3]<=field[3]+1 && trend[3]<=field[3]+1 && field[3]<=bar[1]+1);
+   assert.ok(caption[3]<=scene[1]+1 && scene[3]<=garden[3]+1 && garden[3]-scene[3]<15 && trend[3]<=field[3]+1 && field[3]<=bar[1]+1);
+   assert.ok(await js(`(()=>{
+     const rect=s=>document.querySelector(s).getBoundingClientRect();
+     const left=rect('.card.farm-garden'),right=rect('.card.health-diary');
+     return right.left-left.right>=10 && Math.abs(left.top-right.top)<1 &&
+       Math.abs(rect('.farm-heading h3').top-rect('.hd-satiety h3').top)<1 &&
+       !document.querySelector('.farm-week') && getComputedStyle(document.querySelector('.farm-field')).backgroundColor==='rgba(0, 0, 0, 0)';
+   })()`));
+   if(process.env.FARM_TEST_SCREENSHOT&&w>=1350){
+     assert.ok(await js(`(()=>{const rect=s=>document.querySelector(s).getBoundingClientRect();
+       const flag=rect('.farm-total-progress');return rect('.term-pill').right<=flag.left && flag.right<=rect('.home-notes-heading').left})()`));
+   }
    assert.ok(await js("['.farm-toolbar','.farm-caption','.sat-days','.sat-row','.hd-satiety header','.hd-trend header','.hd-series'].every(s=>{const el=document.querySelector(s);return el.scrollWidth<=el.clientWidth+1})"));
    assert.equal(await js("document.querySelectorAll('.farm-caption .ms-flag').length"),4);
    if(process.env.FARM_TEST_SCREENSHOT){
      // Hidden windows throttle animation frames. Capture the settled progress, not an intermediate frame.
-     await js("document.querySelector('.farm-caption .stb-track i').getAnimations().forEach(a=>a.finish())");
+     await js(`document.querySelector('[aria-label="收起稻草人气泡"]')?.click();
+       document.querySelectorAll('.farm-caption .stb-track i,.farm-tomato-pop').forEach(e=>e.getAnimations().forEach(a=>a.finish()))`);
      await until("(()=>{const track=document.querySelector('.farm-caption .stb-track');return Math.abs(track.firstChild.getBoundingClientRect().width/track.getBoundingClientRect().width-.7)<.005})()");
      assert.equal(await js("document.querySelectorAll('.farm-caption .ms-flag.raised').length"),2);
    }
    assert.ok(await js("document.querySelector('.farm-scarecrow').getBoundingClientRect().width>0 && document.querySelector('.hd-legend').getBoundingClientRect().width>0"));
    if(process.env.FARM_TEST_SCREENSHOT)fs.writeFileSync(path.resolve('artifacts','health-'+w+'.png'),(await win.webContents.capturePage()).toPNG());
-   if(process.env.FARM_TEST_SCREENSHOT&&w===1460){
+   if(process.env.FARM_TEST_SCREENSHOT&&w>=1350){
      const box=await js("(()=>{const r=document.querySelector('.farm-field').getBoundingClientRect(),b=document.querySelector('.action-bar').getBoundingClientRect();return {x:Math.floor(r.x)-5,y:Math.floor(r.y)-5,width:Math.ceil(r.width)+10,height:Math.ceil(b.bottom-r.y)+10}})()");
-     fs.writeFileSync(path.resolve('artifacts','farm-189.png'),(await win.webContents.capturePage(box)).resize({width:1100}).toPNG());
+     fs.writeFileSync(path.resolve('artifacts','farm-190-'+w+'.png'),(await win.webContents.capturePage(box)).resize({width:1100}).toPNG());
    }
  }
  // Between the full-width and portrait breakpoints allow the garden to stack.

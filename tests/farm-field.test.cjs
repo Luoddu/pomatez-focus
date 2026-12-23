@@ -53,7 +53,10 @@ test("basket keeps the cumulative count without the technical color caption", ()
 test("garden groups the season, the harvest total and the four milestone flags", () => {
   const html=render({total:1170});
   assert.match(html,/farm-heading[^>]*><h3>番茄农场<\/h3><span class="term-pill"/);
-  assert.match(html,/farm-caption.*farm-pile-text.*1170.*farm-week.*本周收获/);
+  assert.match(html,/farm-toolbar.*term-pill.*farm-caption.*farm-pile-text.*1170.*farm-scene/);
+  assert.doesNotMatch(html,/class="farm-week"/);
+  assert.match(html,/class="card farm-garden"/);
+  assert.match(html,/class="card health-diary"/);
   assert.equal((html.match(/class="farm-pile-text"/g)||[]).length,1);
   assert.equal((html.match(/class="ms-flag raised"/g)||[]).length,2);
   assert.equal((html.match(/class="ms-flag"/g)||[]).length,2);

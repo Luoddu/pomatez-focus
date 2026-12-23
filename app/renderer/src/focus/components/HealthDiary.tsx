@@ -23,9 +23,11 @@ function Trend({view,edit}:{view:View;edit:()=>void}){
   const last=days.length-1;
   const ticks=[1,2,3].map(n=>Math.round(n*last/4));
   const graph=useRef<HTMLDivElement>(null);
-  const [W,setWidth]=useState(240);
+  const [{width:W,height:H},setSize]=useState({width:240,height:87});
   useEffect(()=>{
-    const observer=new ResizeObserver(([entry])=>setWidth(Math.max(96,Math.round(entry.contentRect.width))));
+    const observer=new ResizeObserver(([{contentRect}])=>setSize({
+      width:Math.max(96,Math.round(contentRect.width)),height:Math.max(87,Math.round(contentRect.height))
+    }));
     if(graph.current)observer.observe(graph.current);
     return ()=>observer.disconnect();
   },[]);
@@ -42,7 +44,7 @@ function Trend({view,edit}:{view:View;edit:()=>void}){
     const values=samples[series.indexOf(s)].points.map(p=>p.value);
     if(s.target!==undefined)values.push(s.target);
     const lo=Math.max(0,Math.min(...values)-s.pad),hi=Math.max(...values)+s.pad;
-    return (v:number)=>s.y+(hi-v)/(hi-lo)*s.h;
+    return (v:number)=>(s.y+(hi-v)/(hi-lo)*s.h)*H/100;
   }
   const d=selected===null?null:days[selected];
   function reading(index:number,unit:string){
@@ -67,8 +69,8 @@ function Trend({view,edit}:{view:View;edit:()=>void}){
       <span className="hd-legend"><i/>实测 <i/>插值</span>
     </div>
     <div ref={graph} className={'hd-graph'+(series.some(s=>s.target!==undefined)?' has-goals':'')+(dense?' dense':'')} onPointerLeave={()=>select(null)}>
-    <svg viewBox={'0 0 '+W+' 100'} preserveAspectRatio="none" aria-label={long?'近两月身体指标、摄入及七天累计运动时间':'近'+days.length+'天身体指标、摄入及每日运动时间'} role="img">
-      {monthStarts.map(i=><line key={i} x1={x(i)} x2={x(i)} y1="0" y2="96" className="hd-guide"/>)}
+    <svg viewBox={'0 0 '+W+' '+H} preserveAspectRatio="none" aria-label={long?'近两月身体指标、摄入及七天累计运动时间':'近'+days.length+'天身体指标、摄入及每日运动时间'} role="img">
+      {monthStarts.map(i=><line key={i} x1={x(i)} x2={x(i)} y1="0" y2={H*.96} className="hd-guide"/>)}
       {series.map((s,j)=>{
         const {key,color,target}=s;
         const {points}=samples[j];
@@ -84,7 +86,7 @@ function Trend({view,edit}:{view:View;edit:()=>void}){
           {points.map(p=>(key!=='weekMinutes'||days[p.index].minutes>0)&&<circle key={p.index} cx={x(p.index)} cy={cy(p.value)} r={2.9-(last-14)/46} fill="currentColor"/>)}
         </g>;
       })}
-      {selected!==null&&<line className="hd-cursor" x1={x(selected)} x2={x(selected)} y1="0" y2="100"/>}
+      {selected!==null&&<line className="hd-cursor" x1={x(selected)} x2={x(selected)} y1="0" y2={H}/>}
     </svg>
     {series.filter(s=>s.target!==undefined).map(s=><small key={s.key} className="hd-goal" style={{top:(s.key==='weight'?17:52)+'%'}} title={'目标 '+compact(s.target!)+(s.key==='weight'?' kg':' 千卡')}>目标<br/>{compact(s.target!)} {s.key==='weight'?'kg':'千卡'}</small>)}
     {days.map((d,i)=>d.activities.length>0&&<span key={d.day} className="hd-icon" style={{left:100*x(i)/W+'%'}}>{dense && selected!==i ? null : d.activities.some(t=>t.includes('羽毛球'))?'🏸':d.activities.some(t=>/力量|器械|哑铃/.test(t))?<Dumbbell/>:'●'}</span>)}
@@ -144,12 +146,12 @@ function Satiety({days}:{days:Day[]}) {
         <circle cx="12" cy="12" r="11" fill="var(--sat-color)"/>
         <g stroke={warning?'white':'#30362e'} strokeWidth="1.5" fill="none" strokeLinecap="round">
           <path d={tone==='red'||warning?'M6 8l3 2-3 1m12-3-3 2 3 1':'M8 9v1m8-1v1'}/>
-          <path d={tone==='green'?'M7 14q5 7 10 0':tone==='light'?'M9 15h6':'M8 17q4-5 8 0'}/>
+          <path d={tone==='green'?'M7 14q5 7 10 0':tone==='light'||tone==='yellow'?'M9 15h6':'M8 17q4-5 8 0'}/>
         </g>
       </svg>
       <output htmlFor="sat-score">{value} 分饱{warning&&'!'}</output>
       <input id="sat-score" type="range" min="0" max="12" step="0.1" value={value} aria-label={meal+'饱腹感，0 到 12 分'}
-        title="0 还饿 · 5–7.5 适中 · 10 很撑！ · 12 吃撑了，走动都难！" aria-valuetext={description}
+        title="0 还饿 · 5–7.5 适中 · 7.6–9 有点饱 · 9.1–9.9 过饱 · 10 很撑！ · 12 吃撑了，走动都难！" aria-valuetext={description}
         onChange={e=>{change(e.currentTarget.valueAsNumber);report('');}}/>
       <button type="button" className="sat-record" onClick={save} disabled={recorded===undefined||recorded===value}>
         {recorded===undefined?'异常':recorded===value?'已记':recorded===null?'记录':'更新'}
@@ -222,6 +224,6 @@ export default function HealthDiary(){
    void read();const stop=bridge.onHealthChanged?.(read);const expiry=setTimeout(()=>refresh(n=>n+1),86400000-(Date.now()+8*3600000)%86400000+100);
    window.addEventListener('focus',read);return()=>{live=false;clearTimeout(expiry);stop?.();window.removeEventListener('focus',read);};
  },[reload]);
- return <div className="health-diary">{error&&<p role="alert">{error} <button onClick={()=>refresh(n=>n+1)}>重试</button></p>}
+ return <div className="card health-diary">{error&&<p role="alert">{error} <button onClick={()=>refresh(n=>n+1)}>重试</button></p>}
  {view&&<><Satiety key={view.days[60].day} days={view.days}/><Trend view={view} edit={()=>setEdit(true)}/>{edit&&<Editor view={view} onClose={()=>setEdit(false)} onSaved={()=>refresh(n=>n+1)}/>}</>}</div>;
 }
