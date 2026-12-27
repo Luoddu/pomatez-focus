@@ -29,6 +29,24 @@ export function dailyUsage(usage, offsetMinutes = null) {
   return rows;
 }
 
+// Keep the calendar fixed even while history loads. A single-day reading
+// replaces the last bucket only, never adds to the overlapping range query.
+export function localTrendDays(history, current, midnight, count) {
+  const start = new Date(midnight);
+  start.setDate(start.getDate() - count + 1);
+  const days = dailyUsage({start:start.getTime(), end:midnight});
+  const past = new Map(dailyUsage(history).map(row => [row.day, row]));
+  return days.map(row => {
+    const saved = past.get(row.day);
+    if (row.start === midnight && current?.day === row.day &&
+        (!saved?.hasRecords || current.end >= history.end)) {
+      return {...row, bilibili:current.bilibili, xiaohongshu:current.xiaohongshu,
+        totalSeconds:current.totalSeconds, hasRecords:true};
+    }
+    return saved || row;
+  });
+}
+
 // Selected-day detail must use the same clipped intervals as its daily bar.
 /** @returns {Array<{start:number,end:number,site:string}>} */
 export function dailySessions(sessions, selected) {

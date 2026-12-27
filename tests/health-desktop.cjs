@@ -12,6 +12,22 @@ const {FocusService}=require('../app/electron/build/focus/service');
 FocusService.prototype.status=()=>({configured:false});
 FocusService.prototype.today=async()=>[];FocusService.prototype.history=async()=>({records:[],missing:0});
 FocusService.prototype.dailyReviews=async()=>({reviews:{}});
+const {ActivityWatchRest,dayBounds}=require('../app/electron/build/focus/activitywatch');
+const requests=[];
+let failOnce=false;
+ActivityWatchRest.prototype.statistics=async function(range){
+  requests.push(range);
+  if(failOnce){failOnce=false;throw Error('synthetic outage');}
+  const now=Date.now(),bounds=dayBounds(now,range==='week'?7:30),sessions=[];
+  for(let i=1;i<=(range==='week'?6:29);i++){
+    if(i===11)continue;
+    const base=new Date(now);base.setDate(base.getDate()-i);base.setHours(12,0,0,0);
+    const minutes=[0,14,22,9,17,8,24][i%7]+(i>6?5:0);
+    sessions.push({site:'bilibili',start:+base,end:+base+minutes*60000});
+    sessions.push({site:'xiaohongshu',start:+base+3600000,end:+base+3600000+(i%3+1)*120000});
+  }
+  return {...bounds,sessions,coverageStart:bounds.start};
+};
 const {restMonitor}=require('../app/electron/build/main');
 const {call}=require('../app/electron/src/assets/journey-client.cjs');
 const wait=ms=>new Promise(resolve=>setTimeout(resolve,ms));
@@ -217,27 +233,54 @@ app.whenReady().then(async()=>{try{
    if(process.env.FARM_TEST_SCREENSHOT)fs.writeFileSync(path.resolve('artifacts','health-'+w+'.png'),(await win.webContents.capturePage()).toPNG());
    if(process.env.FARM_TEST_SCREENSHOT&&w>=1350){
      const box=await js("(()=>{const r=document.querySelector('.farm-field').getBoundingClientRect(),b=document.querySelector('.action-bar').getBoundingClientRect();return {x:Math.floor(r.x)-5,y:Math.floor(r.y)-5,width:Math.ceil(r.width)+10,height:Math.ceil(b.bottom-r.y)+10}})()");
-     fs.writeFileSync(path.resolve('artifacts','farm-192-'+w+'.png'),(await win.webContents.capturePage(box)).resize({width:1100}).toPNG());
+     fs.writeFileSync(path.resolve('artifacts','farm-193-'+w+'.png'),(await win.webContents.capturePage(box)).resize({width:1100}).toPNG());
    }
  }
  win.setSize(1350,860);
  await wait(400);
+ assert.deepEqual(requests,[]);
  await click('button[aria-label="专注统计"]');
- await until("!!document.querySelector('.stats-local')");
+ await until("document.querySelectorAll('.local-stack').length===6");
  await sampleUsage(true);
- assert.equal(await js("!!document.querySelector('.stats-local-bar')"),false);
+ assert.equal(await js("!!document.querySelector('.local-plot button:last-child .local-point')"),false);
  await sampleUsage();
  assert.ok(await js(`(()=>{
-   const el=document.querySelector('.stats-local'),bar=el.querySelector('.stats-local-bar');
-   const ratio=bar.firstChild.getBoundingClientRect().width/bar.getBoundingClientRect().width;
+   const el=document.querySelector('.stats-local'),bar=el.querySelector('.local-plot button:last-child .local-stack');
+   const ratio=bar.firstChild.getBoundingClientRect().height/bar.getBoundingClientRect().height;
    return el.textContent.includes('B站 0:05:00')&&el.textContent.includes('小红书 0:01:44')&&
-     Math.abs(ratio-300/404)<.005&&el.scrollWidth<=el.clientWidth+1;
+     Math.abs(ratio-300/404)<.01&&el.scrollWidth<=el.clientWidth+1&&el.querySelectorAll('line').length===6;
  })()`));
- if(process.env.FARM_TEST_SCREENSHOT){
-   await wait(250);
+ async function snapshot(name){
+   if(!process.env.FARM_TEST_SCREENSHOT)return;
+   await until("document.querySelector('.local-plot').getAttribute('aria-busy')==='false'");
+   await js("document.querySelector('.stats-local').scrollIntoView({block:'center',behavior:'instant'})");
+   await wait(350);
+   // A hidden Chromium window can still have the pre-scroll frame in its compositor.
+   await win.webContents.capturePage();
+   await wait(1050);
+   assert.ok(await js("document.querySelector('.local-plot button:last-child small').getBoundingClientRect().height<20"));
    const box=await js("(()=>{const r=document.querySelector('.stats-local').getBoundingClientRect();return {x:Math.floor(r.x)-7,y:Math.floor(r.y)-7,width:Math.ceil(r.width)+14,height:Math.ceil(r.height)+14}})()");
-   fs.writeFileSync(path.resolve('artifacts','local-time-192.png'),(await win.webContents.capturePage(box)).resize({width:720}).toPNG());
+   fs.writeFileSync(path.resolve('artifacts','local-trend-'+name+'.png'),(await win.webContents.capturePage(box)).resize({width:720}).toPNG());
  }
+ await snapshot('week');
+ await click('.local-plot button:nth-last-child(2)');
+ await until("document.querySelector('.local-detail strong').textContent==='0:18:00'");
+ failOnce=true;
+ await click('.local-ranges button:last-child');
+ await until("!!document.querySelector('.stats-local footer button')");
+ await click('.stats-local footer button');
+ await until("document.querySelectorAll('.local-plot button').length===30&&document.querySelectorAll('.local-stack').length===29");
+ assert.equal(await js("document.querySelectorAll('.local-plot line').length"),27);
+ await snapshot('month');
+ await click('.local-plot button:nth-last-child(12)');
+ await until("document.querySelector('.local-detail strong').textContent==='—'");
+ win.setSize(660,900);await wait(500);
+ assert.ok(await js("document.querySelector('.stats-local').scrollWidth<=document.querySelector('.stats-local').clientWidth+1"));
+ await snapshot('narrow');
+ await click('.local-ranges button:first-child');
+ await until("document.querySelectorAll('.local-plot button').length===7&&document.querySelector('.local-detail strong').textContent==='0:06:44'");
+ assert.deepEqual(requests,['week','month','month','week']);
+ win.setSize(1350,860);await wait(300);
  await js("Array.from(document.querySelectorAll('.stats-page button')).find(b=>b.textContent==='返回').click()");
  await until("!!document.querySelector('.rest-ring') && !document.querySelector('.rest-local-time,.stats-local')");
  // Between the full-width and portrait breakpoints allow the garden to stack.
