@@ -81,4 +81,3 @@ app.whenReady().then(async()=>{
   console.log("PASS Mac.2 clean profile, two local slots, reload, real focus save, remove retains history, optional Feishu");
   clearTimeout(timeout);app.exit(0);
 }).catch(e=>{console.error(e);app.exit(1)});
-

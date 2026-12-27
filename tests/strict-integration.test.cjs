@@ -47,6 +47,12 @@ test('corrupt strict setting retains restriction and refuses overwrite',t=>{
 test('explicit game directory persists; broad user roots and protected application subtrees are rejected',t=>{
  const f=fixture(t),game=path.join(f.dir,'game'),protectedTree=path.join(f.dir,'protected'),child=path.join(protectedTree,'child');fs.mkdirSync(game);fs.mkdirSync(child,{recursive:true});
  assert.throws(()=>f.cfg.addDirectory(f.dir,[f.dir]),/具体游戏目录/);
+ if(process.platform!=='win32'){
+   // The Windows-only game adapter must never register a POSIX directory.
+   assert.throws(()=>f.cfg.addDirectory(game,[f.dir],[protectedTree]),/具体游戏目录/);
+   assert.deepEqual(new StrictSettings(f.dir).directories,[]);
+   return;
+ }
  assert.throws(()=>f.cfg.addDirectory(child,[],[protectedTree]),/自身/);
  assert.equal(f.cfg.addDirectory(game,[f.dir],[protectedTree]),fs.realpathSync(game));assert.equal(new StrictSettings(f.dir).directories.length,1);
  f.cfg.addDirectory(game,[f.dir]);assert.equal(f.cfg.directories.length,1);
