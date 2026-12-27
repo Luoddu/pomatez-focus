@@ -303,7 +303,7 @@ const GroupList = ({
               top: Math.max(0, Math.min(menu.y, window.innerHeight - 150)),
             }}
           >
-            {menu.allowComplete && <button
+            {menu.allowComplete && !(menu.task.source === "local" && menu.task.taskId?.startsWith("local-")) && <button
               className="ctx-item"
               role="menuitem"
               disabled={completing === menu.task.id}
@@ -320,7 +320,8 @@ const GroupList = ({
             {canComplete(menu.task) && <button className="ctx-item" role="menuitem"
               disabled={activeTaskId === menu.task.taskId}
               onClick={()=>{onComplete!(menu.task,true);setMenu(null);}}>
-              完成整个任务（不再每日生成）
+              {menu.task.source === "local" && menu.task.taskId?.startsWith("local-")
+                ? "从本机任务板移除（保留记录）" : "完成整个任务（不再每日生成）"}
             </button>}
             {canEditProject(menu.task) && (
               <button className="ctx-item" role="menuitem" onClick={() => {

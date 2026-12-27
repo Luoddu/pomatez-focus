@@ -51,6 +51,7 @@ import {
 } from "./taskSnapshot";
 import QuadrantBoard from "./components/QuadrantBoard";
 import { sameTask, projectLocalCompletion } from "./localBoard";
+import { macPersonal, readMacTasks, updateMacTasks } from "./macLocalTasks";
 import { readBoardLayout, saveBoardLayout, projectBoardLayout, moveBoardGroup, rebindBoardGroup, taskCategory, setTaskCategory, categoryApplies } from "./boardLayout";
 import FocusTimer from "./components/FocusTimer";
 import FocusCapture from "./components/FocusCapture";
@@ -406,6 +407,7 @@ export default function FocusApp() {
   tasksRef.current = tasks;
   const [boardRevision, setBoardRevision] = useState(0);
   const boardScope = !connectionReady ? null : connected ? sourceKey : "local";
+  const macLocal = macPersonal && boardScope === "local";
   const boardLayout = useMemo(
     () => readBoardLayout(localStorage, boardScope),
     // Successful preference writes invalidate this cache; ticking seconds do not.
@@ -693,7 +695,10 @@ export default function FocusApp() {
       } else {
         // Demo tasks are only appropriate once local mode is confirmed.
         taskScope.current = null;
-        setTasks((previous) =>
+        if (macPersonal) {
+          setTasks([]);
+          setTasks(readMacTasks(localStorage));
+        } else setTasks((previous) =>
           previous.length && previous.every((t) => t.source === "local")
             ? previous
             : demoTasks
@@ -1060,6 +1065,10 @@ export default function FocusApp() {
     project?: FocusProject,
     capture?: true
   ) => {
+    if (macLocal && !capture) {
+      setTasks(updateMacTasks(localStorage, {title, quadrant, count}));
+      return;
+    }
     if (!connected || !sourceKey || !api())
       throw Error("请先在设置中连接飞书");
     const id = crypto.randomUUID(),
@@ -1729,6 +1738,16 @@ export default function FocusApp() {
     quietRevision,
   ]);
   const completeChip = (task: FocusTask, wholeTask = false) => {
+    if (macLocal && wholeTask && task.source === "local" && task.taskId) {
+      if (active?.task.taskId === task.taskId) return;
+      try {
+        const next = updateMacTasks(localStorage, task.taskId);
+        setTasks(next);
+        if (!next.some(t => t.id === selected)) setSelected("");
+        notify("已从本机任务板移除，专注记录已保留");
+      } catch (err:any) { notify(err.message, "error"); }
+      return;
+    }
     if (!api() || !connected || !sourceKey) {
       notify("请先在设置中连接飞书，再标记完成。", "error");
       return;
@@ -1775,6 +1794,16 @@ export default function FocusApp() {
     setTimeout(() => URL.revokeObjectURL(url), 1000);
   };
   const addLocal = () => {
+    if (macLocal) {
+      try {
+        const next = updateMacTasks(localStorage, {title:localTitle.trim(), quadrant:"inu", count:1});
+        setTasks(next);
+        setSelected(next[next.length-1].id);
+        setLocalTitle("");
+        setSettingsOpen(false);
+      } catch (err:any) { notify(err.message, "error"); }
+      return;
+    }
     const t: FocusTask = {
       id: crypto.randomUUID(),
       title: localTitle.trim(),
@@ -2241,7 +2270,7 @@ export default function FocusApp() {
               weekTones={weekTones}
               pileTones={pileTones}
               farmNow={farmNow}
-              onAdjust={(id,delta)=>{
+              onAdjust={macLocal ? undefined : (id,delta)=>{
                 const fallback=delta===1 && retained.ids.has(id) && !boardTasks.some(t=>t.taskId===id)
                   ? quadrantTasks.find(t=>t.taskId===id) : undefined;
                 adjust(id,delta,fallback);
@@ -2254,7 +2283,7 @@ export default function FocusApp() {
               onComplete={completeChip}
               completing={""}
               onAddTask={addQuickTask}
-              loadProjects={loadProjects}
+              loadProjects={macLocal ? undefined : loadProjects}
               onTaskCategory={boardScope ? changeTaskCategory : undefined}
               records={shownRecords}
               weights={weights}

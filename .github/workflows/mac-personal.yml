@@ -8,7 +8,7 @@ concurrency:
   cancel-in-progress: false
 jobs:
   mac:
-    runs-on: macos-14
+    runs-on: macos-15
     timeout-minutes: 40
     steps:
       - uses: actions/checkout@v6
@@ -28,6 +28,8 @@ jobs:
       - name: Offline regression and channel isolation
         run: |
           (cd app/shareables && node ../../node_modules/rollup/dist/bin/rollup -c)
+          mkdir -p app/electron/build
+          cp -R app/electron/src/assets app/electron/build/
           npm run test:focus:all
       - name: Build independent Mac DMG and ZIP
         env:
@@ -37,6 +39,7 @@ jobs:
         run: node scripts/test-mac-package.cjs
       - name: Hidden and muted desktop regression
         run: |
+          POMATEZ_HEADLESS=1 POMATEZ_PROFILE="$RUNNER_TEMP/mac-local-test" node_modules/.bin/electron --mute-audio tests/mac-local-desktop.cjs
           POMATEZ_HEADLESS=1 POMATEZ_PROFILE="$RUNNER_TEMP/mac-desktop-test" node_modules/.bin/electron --mute-audio tests/desktop.cjs
           POMATEZ_HEADLESS=1 POMATEZ_PROFILE="$RUNNER_TEMP/mac-restart-test" POMATEZ_TEST_PHASE=start node_modules/.bin/electron --mute-audio tests/restart.cjs
           POMATEZ_HEADLESS=1 POMATEZ_PROFILE="$RUNNER_TEMP/mac-restart-test" POMATEZ_TEST_PHASE=restore node_modules/.bin/electron --mute-audio tests/restart.cjs

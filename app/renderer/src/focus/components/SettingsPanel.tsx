@@ -97,10 +97,10 @@ export default function SettingsPanel({
         <div className="settings-cols">
           <div className="settings-lane">
         <UpdatePanel />
-        <StartupSettings />
+        {!process.env.REACT_APP_MAC_VERSION && <StartupSettings />}
         {preferencePanel}
         <WeightSettings weights={weights} loadError={weightsError} onSave={onWeights} />
-        <div className="card settings-card s-sync">
+        {(!process.env.REACT_APP_MAC_VERSION || connected) && <div className="card settings-card s-sync">
           <h3>同步状态</h3>
           <div className="sync-row">
             <span className="sync-text">待同步 {pendingCount} 条</span>
@@ -115,7 +115,7 @@ export default function SettingsPanel({
               立即重试
             </button>
           </div>
-        </div>
+        </div>}
         <div className="card settings-card s-sound">
           <h3>提示音</h3>
           <div className="sync-row">
@@ -145,6 +145,7 @@ export default function SettingsPanel({
               className="local-input"
               placeholder="输入任务名称"
               aria-label="本地任务名称"
+              maxLength={200}
               value={localTitle}
               onChange={(e) => onLocalTitle(e.target.value)}
             />
@@ -169,7 +170,10 @@ export default function SettingsPanel({
           </div>
           <div className="settings-lane">
         <div className="card settings-card s-conn">
-          <h3>飞书连接</h3>
+          <h3>飞书连接{process.env.REACT_APP_MAC_VERSION && "（可选）"}</h3>
+          {process.env.REACT_APP_MAC_VERSION && !connected && <p className="conn-sub">
+            无需登录即可使用。连接后，已有本机专注记录也会同步到所填的飞书表格，请使用自己的表格。
+          </p>}
           <div className="conn-status">
             <span className={`dot ${connected ? "" : "off"}`} />
             {connected

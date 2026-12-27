@@ -6,8 +6,8 @@ module.exports = {
   copyright: "Pomatez contributors and Luoddu, MIT",
   files: ["build"],
   directories: { output: "dist-mac-personal" },
-  extraMetadata: { version: "0.1.0-mac.1" },
-  buildVersion: "1",
+  extraMetadata: { version: "0.1.0-mac.2" },
+  buildVersion: "2",
   publish: null,
   mac: {
     target: [{ target: "dmg", arch: ["arm64"] }, { target: "zip", arch: ["arm64"] }],

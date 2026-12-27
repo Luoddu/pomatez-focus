@@ -3,7 +3,7 @@ const {nativeRegistry,NATIVE_REGISTRY_KEY}=require('../app/electron/build/focus/
 const {BrowserControl}=require('../app/electron/build/focus/browserControl');
 const root=path.resolve(__dirname,'..'),build=path.join(root,'app/electron/build');
 const ps=(script,input)=>spawnSync(path.join(process.env.SystemRoot,'System32/WindowsPowerShell/v1.0/powershell.exe'),['-NoLogo','-NoProfile','-NonInteractive','-Command',script],{windowsHide:true,encoding:'utf8',input,timeout:10000});
-test('actual OEM missing-key bytes reject old UTF8 prose parser; typed read returns missing normally',async()=>{
+test('actual OEM missing-key bytes reject old UTF8 prose parser; typed read returns missing normally',{skip:process.platform!=='win32'},async()=>{
  const key='Software\\PomatezFocusTests\\p055-'+randomUUID(),raw=spawnSync('reg.exe',['query','HKCU\\'+key,'/ve'],{windowsHide:true});assert.equal(raw.status,1);
  const utf=raw.stderr.toString('utf8');if(utf.includes('\ufffd'))assert.equal(/找不到|unable to find|cannot find/i.test(utf),false);
  assert.equal(await nativeRegistry(key).read(),null);
@@ -17,7 +17,7 @@ test('typed missing/Unicode values accepted; true denied, malformed/unknown type
  await assert.rejects(()=>nativeRegistry(NATIVE_REGISTRY_KEY,()=>({status:0,stdout:JSON.stringify({ok:true,found:true,kind:'DWord',value:1})})).read(),/无效/);
  assert.throws(()=>nativeRegistry("Software\\foreign';throw"),/Unsupported/);
 });
-test('real scratch HKCU Unicode installation/default readback, idempotent update; foreign overwrite refused and marker-checked cleanup',async()=>{
+test('real scratch HKCU Unicode installation/default readback, idempotent update; foreign overwrite refused and marker-checked cleanup',{skip:process.platform!=='win32'},async()=>{
  const id=randomUUID(),key='Software\\PomatezFocusTests\\p055-'+id,dir=fs.mkdtempSync(path.join(os.tmpdir(),'pomo-reg-'));
  const unicode=path.join(dir,'中文 空格 🥣'),registry=nativeRegistry(key),c=new BrowserControl(unicode,build);
  assert.equal(await registry.read(),null);
@@ -34,12 +34,12 @@ test('real scratch HKCU Unicode installation/default readback, idempotent update
 });
 
 
-test('real registry subprocess yields to the event loop instead of freezing IPC timers',async()=>{
+test('real registry subprocess yields to the event loop instead of freezing IPC timers',{skip:process.platform!=='win32'},async()=>{
  const registry=nativeRegistry('Software\\PomatezFocusTests\\p055-'+randomUUID());let ticks=0;
  const timer=setInterval(()=>ticks++,10),start=performance.now();
  try{assert.equal(await registry.read(),null);assert.ok(ticks>0,'main-thread timer must run while PowerShell is pending');console.log(JSON.stringify({registryElapsedMs:Math.round(performance.now()-start),responsiveTicks:ticks}));}finally{clearInterval(timer);}
 });
-test('installation refuses overlapping writes and recovers after pending registry failure',async()=>{
+test('installation refuses overlapping writes and recovers after pending registry failure',{skip:process.platform!=='win32'},async()=>{
  const c=new BrowserControl(fs.mkdtempSync(path.join(os.tmpdir(),'pomo-install-busy-')),build);let rejectRead;
  const pending=c.install(process.execPath,{read:()=>new Promise((_,reject)=>rejectRead=reject),write:()=>{throw Error('unexpected write')}});
  await assert.rejects(c.install(process.execPath),/正在更新/);rejectRead(Error('synthetic denied'));

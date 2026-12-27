@@ -107,7 +107,13 @@ test('farm raise keeps bounds and focus untouched, restores original pin on leav
  pin=true;presence.update(s,policy,now);presence.close();assert.equal(pin,true);
  assert.throws(()=>validBrowserPolicy({...policy,cooldownMinutes:0}));assert.deepEqual(validBrowserPolicy(policy),policy);
 });
-test('per-user setup refuses foreign registry/paths while legitimate setup copies fixed extension and reads registration receipt',async()=>{
+test('non-Windows refuses Edge registration before reading or writing the registry',{skip:process.platform==='win32'},async()=>{
+ const dir=temp(),c=new BrowserControl(dir,build);
+ const unexpected=()=>assert.fail('Windows-only registry operation');
+ await assert.rejects(()=>c.install(process.execPath,{read:unexpected,write:unexpected}),/目前支持Windows/);
+ assert.equal(fs.existsSync(path.join(dir,'browser-control')),false);
+});
+test('per-user setup refuses foreign registry/paths while legitimate setup copies fixed extension and reads registration receipt',{skip:process.platform!=='win32'},async()=>{
  const dir=temp(),c=new BrowserControl(dir,build),old=()=> 'C:\\foreign\\manifest.json';let writes=0;
  await assert.rejects(()=>c.install(process.execPath,{read:old,write:()=>writes++}),/其他来源/);assert.equal(writes,0);
  let registered=null;const r=await c.install(process.execPath,{read:()=>registered,write:v=>registered=v});assert.match(r.extensionId,/^[a-p]{32}$/);assert.ok(fs.existsSync(path.join(r.directory,'manifest.json')));
@@ -115,7 +121,7 @@ test('per-user setup refuses foreign registry/paths while legitimate setup copie
  const control=JSON.parse(fs.readFileSync(path.join(dir,'browser-control/host-config.json')));assert.equal(control.owner,'pomatez-browser-control-v1');
  assert.equal(c.snapshot().installed,true);c.configure({mode:'cooldown',cooldownMinutes:3,autoRaise:false});assert.equal(new BrowserControl(dir,build).policy.mode,'cooldown');
 });
-test('partial first install leaves no registry/foreign target; restored copy can retry successfully',async()=>{
+test('partial first install leaves no registry/foreign target; restored copy can retry successfully',{skip:process.platform!=='win32'},async()=>{
  const dir=temp(),c=new BrowserControl(dir,build);let registry=null,writes=0;const reg={read:()=>registry,write:v=>{registry=v;writes++}},copy=fs.copyFileSync;
  try {fs.copyFileSync=()=>{throw Error('synthetic disk failure')};await assert.rejects(()=>c.install(process.execPath,reg),/synthetic disk failure/)} finally {fs.copyFileSync=copy}
  assert.equal(writes,0);assert.equal(fs.existsSync(path.join(dir,'browser-control')),false);

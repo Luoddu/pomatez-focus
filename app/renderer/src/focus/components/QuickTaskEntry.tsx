@@ -83,7 +83,7 @@ export default function QuickTaskEntry({
         maxLength={200}
         onChange={(e) => setTitle(e.target.value)}
       />
-      <label className="quick-project">
+      {loadProjects && <label className="quick-project">
         <span>所属项目（可选）</span>
         <span
           className="quick-project-swatch"
@@ -114,7 +114,7 @@ export default function QuickTaskEntry({
             </option>
           ))}
         </select>
-      </label>
+      </label>}
       {loadProjects && !projectError && (
         <button
           type="button"

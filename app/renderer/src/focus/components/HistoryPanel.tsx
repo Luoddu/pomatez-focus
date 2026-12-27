@@ -255,6 +255,7 @@ export default function HistoryPanel({
   journey: JourneyControls;
 }) {
   const [queueOpen, setQueueOpen] = useState(false);
+  const macLocal = !!process.env.REACT_APP_MAC_VERSION && !canSync;
   const hasQueueDetails = queueCount > 0 || queueError;
   useEffect(() => { if (!hasQueueDetails) setQueueOpen(false); }, [hasQueueDetails]);
   const [entryOpen, setEntryOpen] = useState(false);
@@ -562,7 +563,7 @@ export default function HistoryPanel({
               </button>
             )}
             {/* Same compact feedback for both foreground and background work. */}
-            <button
+            {macLocal ? <span className="btn-text" title="点四象限的＋添加任务，飞书可在设置中选配">本机模式</span> : <button
               className={`btn-text gen-btn overview-action${
                 generating ? " busy" : ""
               }${refreshedLabel && !genStageText ? " refreshed" : ""
@@ -607,7 +608,7 @@ export default function HistoryPanel({
                   />
                 </span>
               )}
-            </button>
+            </button>}
           </span>
           <WindowControls
             settingsOpen={settingsOpen}
@@ -748,7 +749,7 @@ export default function HistoryPanel({
             >
               {entryOpen ? "收起" : "补记"}
             </button>
-            <button
+            {!macLocal && <button
               className="btn-text"
               aria-label="手动同步"
               title={
@@ -762,7 +763,7 @@ export default function HistoryPanel({
               onClick={onSync}
             >
               {`手动同步${pendingCount ? ` (${pendingCount})` : ""}`}
-            </button>
+            </button>}
             {/* 「导出」按用户要求隐藏不渲染；导出实现（FocusApp.exportRecords）
                 保留，恢复时还原下方按钮即可
             <button className="btn-text" onClick={onExport}>
