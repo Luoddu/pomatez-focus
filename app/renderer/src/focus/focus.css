@@ -3123,6 +3123,22 @@ input:focus-visible {
   color: var(--text);
   letter-spacing: 0;
 }
+.stats-local { font-variant-numeric:tabular-nums; }
+.stats-local header, .stats-local-sites {
+  display:flex; flex-wrap:wrap; align-items:center; gap:6px 16px;
+}
+.stats-local header { justify-content:space-between; margin-bottom:10px; }
+.stats-local header h3 { margin:0; }
+.stats-local small { font-size:12px; font-weight:400; color:var(--muted); }
+.stats-local header small { margin-left:5px; }
+.stats-local header strong { font-size:22px; }
+.stats-local-bar {
+  display:flex; height:8px; border-radius:5px; overflow:hidden;
+  background:var(--border); margin-bottom:9px;
+}
+.stats-local-sites { font-size:13px; }
+.stats-local-sites i { margin-right:5px; }
+.stats-local-sites small { margin-left:auto; }
 .stats-dashboard .research-heading {
   gap: 8px;
   flex-wrap: wrap;

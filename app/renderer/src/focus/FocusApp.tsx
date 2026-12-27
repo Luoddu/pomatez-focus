@@ -2124,6 +2124,8 @@ export default function FocusApp() {
         />
       ) : statsOpen ? (
         <StatsPanel
+          localUsage={restState.usage}
+          recording={restState.status === "recording"}
           weights={weights}
           records={shownRecords}
           onClose={() => setStatsOpen(false)}

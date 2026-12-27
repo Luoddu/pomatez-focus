@@ -28,6 +28,8 @@ import type { CategoryFilter } from "../classification.js";
 import { renderShareCardPng, shareCardModel } from "../shareCard";
 import { WindowControls, durationText } from "./shared";
 import StatsTrendChart from "./StatsTrendChart";
+import { clockText, localUsageClock } from "../restDisplay";
+import type { RestState } from "./ScientificRest";
 import { effectiveRecords, formatEffective } from "../weights";
 import type { TomatoWeights } from "../weights";
 
@@ -64,6 +66,8 @@ const BAR_TITLE: Record<RangeKey, string> = {
 
 export default function StatsPanel({
   records,
+  localUsage,
+  recording,
   weights,
   onClose,
   settingsOpen,
@@ -71,6 +75,8 @@ export default function StatsPanel({
   onToggleCompact,
 }: {
   records: FocusSession[];
+  localUsage: RestState["usage"];
+  recording: boolean;
   weights?: TomatoWeights;
   onClose: () => void;
   settingsOpen: boolean;
@@ -99,6 +105,7 @@ export default function StatsPanel({
   // anchor：区间内的任意一天；翻页只动 anchor，tab 切换重置回今天
   const [anchor, setAnchor] = useState(() => Date.now());
   const now = Date.now();
+  const localClock = localUsageClock(localUsage, now);
   const range = useMemo(
     () => rangeOf(rangeKey, anchor),
     [rangeKey, anchor]
@@ -447,6 +454,25 @@ export default function StatsPanel({
                 </div>
               </div>
             </div>
+          </section>
+          <section className="card stats-card stats-local" aria-label="科学专注，本机今日使用时长">
+            <header>
+              <h3>科学专注 <small>本机今日</small></h3>
+              <strong>{localClock ?? "—"}</strong>
+            </header>
+            {localClock && localUsage ? (
+              <>
+                <div className="stats-local-bar" aria-hidden="true">
+                  <i className="bili" style={{flexGrow:localUsage.bilibili}} />
+                  <i className="xhs" style={{flexGrow:localUsage.xiaohongshu}} />
+                </div>
+                <div className="stats-local-sites">
+                  <span><i className="rest-dot bili" />B站 {clockText(localUsage.bilibili)}</span>
+                  <span><i className="rest-dot xhs" />小红书 {clockText(localUsage.xiaohongshu)}</span>
+                  <small>{!recording && "采集暂停 · "}截至 {new Date(localUsage.end).toLocaleTimeString("zh-CN",{hour:"2-digit",minute:"2-digit",hour12:false})}</small>
+                </div>
+              </>
+            ) : <small>今天还没有本机使用数据</small>}
           </section>
           <SleepPanel detailed />
           <RoutinePanel records={scoped} range={range} now={now} />

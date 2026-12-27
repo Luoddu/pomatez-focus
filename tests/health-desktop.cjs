@@ -169,20 +169,18 @@ app.whenReady().then(async()=>{try{
  await click(cell(1,1));
  // Use the normal renderer event in the isolated window. Shared reservations
  // must not become local time, even when the quota circle is showing them.
- async function sampleUsage(){
+ async function sampleUsage(empty=false){
    const end=Date.now(),start=new Date(end).setHours(0,0,0,0);
    const day=[new Date(end).getFullYear(),String(new Date(end).getMonth()+1).padStart(2,'0'),String(new Date(end).getDate()).padStart(2,'0')].join('-');
    win.webContents.send('focus:rest-state',{...restMonitor.snapshot(),status:'recording',updatedAt:end,live:null,
      sharedEntertainment:{enabled:true,connected:true,quotaMs:900000,reservedMs:600000,remainingMs:300000,releaseMs:0,cooldownMs:0,error:''},
-     usage:{day,start,end,totalSeconds:404,bilibili:360,xiaohongshu:44,sessions:[],hours:[],coverageStart:start}});
-   await until("document.querySelector('.rest-local-time strong')?.textContent==='0:06:44' && document.querySelector('.rest-ring-label strong')?.textContent==='0:05:00'");
-   assert.ok(await js("document.querySelector('.rest-local-time').title.includes('小红书 0小时 0分钟 44秒')"));
+     usage:empty?null:{day,start,end,totalSeconds:404,bilibili:300,xiaohongshu:104,sessions:[],hours:[],coverageStart:start}});
+   await until("document.querySelector('.stats-local strong')?.textContent==='"+(empty?'—':'0:06:44')+"'");
  }
  for(const [w,h] of [[1460,900],[1350,760],[1100,820],[860,760]]){
    win.setSize(w,h);
    await until(w<=900?"window.innerWidth<=900":"window.innerWidth>900");
    await wait(750);
-   await sampleUsage();
    // In the narrow single-column layout the action bar sticks to the bottom.
    // Check first-screen access, then scroll the farm into view before testing its entire geometry.
    assert.ok(await js("document.querySelector('.hd-satiety').getBoundingClientRect().bottom<=document.querySelector('.action-bar').getBoundingClientRect().top+1"));
@@ -192,11 +190,7 @@ app.whenReady().then(async()=>{try{
    const [garden,meal,trend,field,scene,bar,caption]=rects;
    console.log('layout',w,h,JSON.stringify(rects));
    if(w>900)assert.ok(Math.abs(field[3]-field[1]-308)<3);
-   assert.ok(await js(`(()=>{
-     const rect=s=>document.querySelector(s).getBoundingClientRect();
-     const t=rect('.rest-local-time'),r=rect('.rest-ring'),c=rect('.rest-view-quota');
-     return r.bottom<=t.top+1 && t.bottom<=c.bottom && t.left>=c.left && t.right<=c.right;
-   })()`));
+   assert.ok(await js("!!document.querySelector('.rest-ring') && !document.querySelector('.rest-local-time,.stats-local')"));
    assert.ok(garden[2]<=meal[0] && garden[2]<=trend[0] && meal[3]<trend[1]);
    assert.ok(caption[3]<=scene[1]+1 && scene[3]<=garden[3]+1 && garden[3]-scene[3]<15 && trend[3]<=field[3]+1 && field[3]<=bar[1]+1);
    assert.ok(await js(`(()=>{
@@ -223,11 +217,29 @@ app.whenReady().then(async()=>{try{
    if(process.env.FARM_TEST_SCREENSHOT)fs.writeFileSync(path.resolve('artifacts','health-'+w+'.png'),(await win.webContents.capturePage()).toPNG());
    if(process.env.FARM_TEST_SCREENSHOT&&w>=1350){
      const box=await js("(()=>{const r=document.querySelector('.farm-field').getBoundingClientRect(),b=document.querySelector('.action-bar').getBoundingClientRect();return {x:Math.floor(r.x)-5,y:Math.floor(r.y)-5,width:Math.ceil(r.width)+10,height:Math.ceil(b.bottom-r.y)+10}})()");
-     const restBox=await js("(()=>{const r=document.querySelector('.rest-compact').getBoundingClientRect();return {x:Math.floor(r.x)-4,y:Math.floor(r.y)-4,width:Math.ceil(r.width)+8,height:Math.ceil(r.height)+8}})()");
-     fs.writeFileSync(path.resolve('artifacts','local-time-191-'+w+'.png'),(await win.webContents.capturePage(restBox)).toPNG());
-     fs.writeFileSync(path.resolve('artifacts','farm-191-'+w+'.png'),(await win.webContents.capturePage(box)).resize({width:1100}).toPNG());
+     fs.writeFileSync(path.resolve('artifacts','farm-192-'+w+'.png'),(await win.webContents.capturePage(box)).resize({width:1100}).toPNG());
    }
  }
+ win.setSize(1350,860);
+ await wait(400);
+ await click('button[aria-label="专注统计"]');
+ await until("!!document.querySelector('.stats-local')");
+ await sampleUsage(true);
+ assert.equal(await js("!!document.querySelector('.stats-local-bar')"),false);
+ await sampleUsage();
+ assert.ok(await js(`(()=>{
+   const el=document.querySelector('.stats-local'),bar=el.querySelector('.stats-local-bar');
+   const ratio=bar.firstChild.getBoundingClientRect().width/bar.getBoundingClientRect().width;
+   return el.textContent.includes('B站 0:05:00')&&el.textContent.includes('小红书 0:01:44')&&
+     Math.abs(ratio-300/404)<.005&&el.scrollWidth<=el.clientWidth+1;
+ })()`));
+ if(process.env.FARM_TEST_SCREENSHOT){
+   await wait(250);
+   const box=await js("(()=>{const r=document.querySelector('.stats-local').getBoundingClientRect();return {x:Math.floor(r.x)-7,y:Math.floor(r.y)-7,width:Math.ceil(r.width)+14,height:Math.ceil(r.height)+14}})()");
+   fs.writeFileSync(path.resolve('artifacts','local-time-192.png'),(await win.webContents.capturePage(box)).resize({width:720}).toPNG());
+ }
+ await js("Array.from(document.querySelectorAll('.stats-page button')).find(b=>b.textContent==='返回').click()");
+ await until("!!document.querySelector('.rest-ring') && !document.querySelector('.rest-local-time,.stats-local')");
  // Between the full-width and portrait breakpoints allow the garden to stack.
  win.setSize(980,720);
  await wait(500);
