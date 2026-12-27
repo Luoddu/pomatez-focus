@@ -54,10 +54,14 @@
 .sleep-goals label { display:flex; flex:1 1 80px; min-width:0; flex-direction:column; gap:4px; font-size:11px; color:#69788c; }
 .sleep-goals input { min-width:0; width:100%; border:1px solid #dde4ed; border-radius:6px; padding:5px; box-sizing:border-box; background:white; color:#35445a; font:inherit; }
 .sleep-goals .btn-small { font-size:11px; padding:5px 10px; }
-.rhythm-dashboard .rest-compact .rest-card.rest-view-quota { position:relative; flex:none; height:var(--rhythm-preview-height,128px); box-sizing:border-box; display:flex; flex-direction:column; padding:8px 10px; }
-.rhythm-dashboard .rest-compact .rest-quota { display:flex; flex-direction:column; justify-content:center; gap:4px; height:auto; flex:1; }
-.rhythm-dashboard .rest-compact .rest-ring { width:100%; max-width:108px; flex:none; }
-.rhythm-dashboard .rest-compact .rest-ring-label strong { font-size:clamp(17px,1.7vw,26px); }
+.rhythm-dashboard .rest-compact .rest-card.rest-view-quota { position:relative; flex:none; height:var(--rhythm-preview-height,128px); box-sizing:border-box; display:flex; flex-direction:column; padding:5px 6px 7px; }
+.rhythm-dashboard .rest-compact .rest-quota { display:flex; flex-direction:column; justify-content:center; gap:1px; height:auto; flex:1; }
+.rhythm-dashboard .rest-compact .rest-ring { width:100%; max-width:99px; flex:none; }
+.rhythm-dashboard .rest-compact .rest-ring-label strong { font-size:19px; }
+.rhythm-dashboard .rest-compact .rest-ring.over .rest-ring-label strong { font-size:16px; }
+.rhythm-dashboard .rest-compact .rest-ring-label small { font-size:10px; margin-top:3px; }
+.rest-local-time { font-size:10px; line-height:14px; color:var(--muted); white-space:nowrap; font-variant-numeric:tabular-nums; }
+.rest-local-time strong { font-weight:600; color:var(--text); }
 .rhythm-dashboard .rest-compact .rest-controls { position:absolute; top:5px; right:5px; padding:0; }
 .rhythm-dashboard .rest-compact .rest-supervise { width:24px; height:24px; justify-content:center; }
 .rhythm-dashboard .rest-compact .rest-supervise input { width:13px; height:13px; accent-color:#7883b6; margin:0; }
@@ -71,7 +75,6 @@
   .right-col:has(.rhythm-dashboard) .calendar-section { grid-column:1 / -1; grid-row:5; }
   .right-col:has(.rhythm-dashboard) .overview-section .journey-card { grid-column:1 / -1; grid-row:3; }
   .right-col:has(.rhythm-dashboard) > .records-section { grid-row:6; }
-  .rhythm-dashboard .rest-compact .rest-ring { max-width:108px; }
 }
 @media (max-width:420px) {
   .rhythm-dashboard { grid-template-columns:minmax(0,1fr); }

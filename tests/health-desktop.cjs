@@ -12,7 +12,7 @@ const {FocusService}=require('../app/electron/build/focus/service');
 FocusService.prototype.status=()=>({configured:false});
 FocusService.prototype.today=async()=>[];FocusService.prototype.history=async()=>({records:[],missing:0});
 FocusService.prototype.dailyReviews=async()=>({reviews:{}});
-require('../app/electron/build/main');
+const {restMonitor}=require('../app/electron/build/main');
 const {call}=require('../app/electron/src/assets/journey-client.cjs');
 const wait=ms=>new Promise(resolve=>setTimeout(resolve,ms));
 app.whenReady().then(async()=>{try{
@@ -52,11 +52,16 @@ app.whenReady().then(async()=>{try{
  await js("document.querySelector('.hd-key.body').click()");
  await until("document.querySelector('.hd-key.body').textContent.includes('体脂率')");
  await js("document.querySelector('.hd-key.body').click()");
- async function score(meal,value){
-   await js("document.querySelectorAll('.sat-meals button')["+meal+"].click()");
+ const click=s=>js("document.querySelector("+JSON.stringify(s)+").click()");
+ const cell=(ago,meal)=>'.sat-days>div:nth-last-child('+(ago+1)+') button:nth-child('+(meal+1)+')';
+ async function draft(value){
    await js("(()=>{const el=document.querySelector('#sat-score');Object.getOwnPropertyDescriptor(HTMLInputElement.prototype,'value').set.call(el,"+value+");el.dispatchEvent(new Event('input',{bubbles:true}))})()");
    await until("document.querySelector('#sat-score').value==='"+value+"'");
    if(value===12)assert.ok(await js("document.querySelector('.sat-info').textContent.includes('走动都难')"));
+ }
+ async function score(meal,value){
+   await js("document.querySelectorAll('.sat-meals button')["+meal+"].click()");
+   await draft(value);
    await js("document.querySelector('.sat-record').click()");
    await until("document.querySelector('.sat-record').textContent==='已记'");
  }
@@ -80,6 +85,27 @@ app.whenReady().then(async()=>{try{
  assert.ok(reds[0]>reds[1]&&reds[1]>reds[2],JSON.stringify(reds));
  await score(0,5);
  assert.equal(await js("document.querySelectorAll('.sat-days .sat-empty').length"),42);
+ assert.equal(await js("document.querySelectorAll('.sat-days button').length"),45);
+ await click(cell(1,1));
+ await until("document.querySelector('.sat-record').textContent==='补记'");
+ await score(1,7.6);
+ await click(cell(1,0));
+ await score(0,5.8);
+ await click(cell(1,1));
+ await until("document.querySelector('#sat-score').value==='7.6'");
+ await draft(6.4);
+ assert.equal(await js("document.querySelector('.sat-record').textContent"),'更新');
+ await click('.sat-record');
+ await until("document.querySelector('.sat-record').textContent==='已记'");
+ await draft(11);
+ await click(cell(14,2));
+ await until("document.querySelector('#sat-score').value==='7'");
+ await score(2,0);
+ await click(cell(1,1));
+ await until("document.querySelector('#sat-score').value==='6.4'");
+ await click('.sat-info button');
+ await until("document.querySelector('#sat-score').value==='12'");
+ assert.equal(await js("document.querySelectorAll('.sat-days .sat-empty').length"),39);
  await js("document.querySelector('.hd-entry').click()");
  await until("!!document.querySelector('.hd-dialog[open]')");
  await js("document.querySelector('.hd-dialog input[name=name]').value='第二餐';document.querySelector('.hd-dialog form').requestSubmit()");
@@ -116,6 +142,7 @@ app.whenReady().then(async()=>{try{
        assert.equal(reply.ok,true);
      }
      for(const [j,meal] of ['早餐','午餐','晚餐'].entries()){
+       if((i===1&&j<=1)||(i===14&&j===2))continue;
        const key='pomatez-focus-satiety-v1:'+state.days[60-i].day+':'+meal;
        await js('localStorage.setItem('+JSON.stringify(key)+','+marks[(i+4*j)%14]+')');
      }
@@ -126,16 +153,36 @@ app.whenReady().then(async()=>{try{
  await until("document.querySelector('#sat-score').value==='12'");
  assert.equal(await js("document.querySelector('.hd-probe').max"),'31');
  assert.deepEqual(await dots(),['sat-green','sat-warning','sat-green']);
+ for(const [ago,meal,value] of [[14,2,0],[1,0,5.8],[1,1,6.4]]){
+   await click(cell(ago,meal));
+   await until("document.querySelector('#sat-score').value==='"+value+"'");
+   assert.ok(await js("document.querySelector('.sat-info strong').textContent.includes('"+state.days[60-ago].day.slice(5).replace('-','/')+"')"));
+ }
+ await click('.sat-info button');
+ await until("document.querySelector('#sat-score').value==='12'");
  if(process.env.FARM_TEST_SCREENSHOT){
    await until("document.querySelector('.farm-pile-text .stb-current')?.textContent==='1170'");
    await score(2,7.6);
    await until("!!document.querySelector('.home-notes-heading') && !!document.querySelector('.sat-row.sat-yellow')");
    assert.ok(await js("getComputedStyle(document.querySelector('.sat-row svg circle')).fill===getComputedStyle(document.querySelector('.sat-days>div:last-child i.sat-yellow')).backgroundColor"));
  }
+ await click(cell(1,1));
+ // Use the normal renderer event in the isolated window. Shared reservations
+ // must not become local time, even when the quota circle is showing them.
+ async function sampleUsage(){
+   const end=Date.now(),start=new Date(end).setHours(0,0,0,0);
+   const day=[new Date(end).getFullYear(),String(new Date(end).getMonth()+1).padStart(2,'0'),String(new Date(end).getDate()).padStart(2,'0')].join('-');
+   win.webContents.send('focus:rest-state',{...restMonitor.snapshot(),status:'recording',updatedAt:end,live:null,
+     sharedEntertainment:{enabled:true,connected:true,quotaMs:900000,reservedMs:600000,remainingMs:300000,releaseMs:0,cooldownMs:0,error:''},
+     usage:{day,start,end,totalSeconds:404,bilibili:360,xiaohongshu:44,sessions:[],hours:[],coverageStart:start}});
+   await until("document.querySelector('.rest-local-time strong')?.textContent==='0:06:44' && document.querySelector('.rest-ring-label strong')?.textContent==='0:05:00'");
+   assert.ok(await js("document.querySelector('.rest-local-time').title.includes('小红书 0小时 0分钟 44秒')"));
+ }
  for(const [w,h] of [[1460,900],[1350,760],[1100,820],[860,760]]){
    win.setSize(w,h);
    await until(w<=900?"window.innerWidth<=900":"window.innerWidth>900");
    await wait(750);
+   await sampleUsage();
    // In the narrow single-column layout the action bar sticks to the bottom.
    // Check first-screen access, then scroll the farm into view before testing its entire geometry.
    assert.ok(await js("document.querySelector('.hd-satiety').getBoundingClientRect().bottom<=document.querySelector('.action-bar').getBoundingClientRect().top+1"));
@@ -144,6 +191,12 @@ app.whenReady().then(async()=>{try{
    const rects=await js("['.farm-garden','.hd-satiety','.hd-trend','.farm-field','.farm-scene','.action-bar','.farm-caption'].map(s=>{const r=document.querySelector(s).getBoundingClientRect();return [r.left,r.top,r.right,r.bottom]})");
    const [garden,meal,trend,field,scene,bar,caption]=rects;
    console.log('layout',w,h,JSON.stringify(rects));
+   if(w>900)assert.ok(Math.abs(field[3]-field[1]-308)<3);
+   assert.ok(await js(`(()=>{
+     const rect=s=>document.querySelector(s).getBoundingClientRect();
+     const t=rect('.rest-local-time'),r=rect('.rest-ring'),c=rect('.rest-view-quota');
+     return r.bottom<=t.top+1 && t.bottom<=c.bottom && t.left>=c.left && t.right<=c.right;
+   })()`));
    assert.ok(garden[2]<=meal[0] && garden[2]<=trend[0] && meal[3]<trend[1]);
    assert.ok(caption[3]<=scene[1]+1 && scene[3]<=garden[3]+1 && garden[3]-scene[3]<15 && trend[3]<=field[3]+1 && field[3]<=bar[1]+1);
    assert.ok(await js(`(()=>{
@@ -170,7 +223,9 @@ app.whenReady().then(async()=>{try{
    if(process.env.FARM_TEST_SCREENSHOT)fs.writeFileSync(path.resolve('artifacts','health-'+w+'.png'),(await win.webContents.capturePage()).toPNG());
    if(process.env.FARM_TEST_SCREENSHOT&&w>=1350){
      const box=await js("(()=>{const r=document.querySelector('.farm-field').getBoundingClientRect(),b=document.querySelector('.action-bar').getBoundingClientRect();return {x:Math.floor(r.x)-5,y:Math.floor(r.y)-5,width:Math.ceil(r.width)+10,height:Math.ceil(b.bottom-r.y)+10}})()");
-     fs.writeFileSync(path.resolve('artifacts','farm-190-'+w+'.png'),(await win.webContents.capturePage(box)).resize({width:1100}).toPNG());
+     const restBox=await js("(()=>{const r=document.querySelector('.rest-compact').getBoundingClientRect();return {x:Math.floor(r.x)-4,y:Math.floor(r.y)-4,width:Math.ceil(r.width)+8,height:Math.ceil(r.height)+8}})()");
+     fs.writeFileSync(path.resolve('artifacts','local-time-191-'+w+'.png'),(await win.webContents.capturePage(restBox)).toPNG());
+     fs.writeFileSync(path.resolve('artifacts','farm-191-'+w+'.png'),(await win.webContents.capturePage(box)).resize({width:1100}).toPNG());
    }
  }
  // Between the full-width and portrait breakpoints allow the garden to stack.

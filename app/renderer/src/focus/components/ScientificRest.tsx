@@ -7,6 +7,7 @@ import { dailyUsage, dailySessions } from "../dailyUsage";
 import { DEFAULT_WEIGHTS, TomatoWeights } from "../weights";
 import {
   durationText,
+  localUsageClock,
   displayUsage,
   monitorDetail,
   quotaDisplay,
@@ -206,6 +207,10 @@ export default function ScientificRest({
   // Read the clock on every render, including new detector snapshots between ticks.
   const displayNow = Date.now();
   const usage = displayUsage(state, displayNow);
+  const localClock = localUsageClock(state.usage, displayNow);
+  const localDetail = localClock && state.usage
+    ? `本机今日实测 · B站 ${durationText(state.usage.bilibili)} · 小红书 ${durationText(state.usage.xiaohongshu)}\n截至 ${time(state.usage.end)}${state.status === "recording" ? "" : " · 采集暂停"}`
+    : "暂无本机今日的 B站和小红书使用记录";
   const statusDetail = monitorDetail(state, displayNow)+"\n浏览器控制："+(state.browserControl?.connected?"配套扩展已连接":"未连接，暂停尚未确认")+(lock?.enabled&&!state.browserControl?.focusLockCapable?"\n每日锁尚未确认：请更新并重新加载配套扩展":lock?.enabled&&!state.browserControl?.leaseCapable?"\n专注锁稳定修复待配套更新：更新浏览器配套，在Edge重新加载并刷新网站":"");
   const ring=shared?.enabled?quotaDisplay(shared.reservedMs/1000,shared.quotaMs/60000):usage?quotaDisplay(usage.totalSeconds,lock?.enabled?lock.quotaMinutes:state.settings.quotaMinutes):null;
   const ratio=ring?.ratio||0,over=ring?.over||false;
@@ -415,6 +420,9 @@ export default function ScientificRest({
                 {over && <small className="rest-excess">超额 {ring!.excess}</small>}
               </div>
             </div>
+            {compact && <div className="rest-local-time" title={localDetail}>
+              本机今日 <strong>{localClock ?? "—"}</strong>
+            </div>}
             <div className="rest-controls">
               <label className="rest-supervise" title="开启督促">
                 {!compact && "开启督促"}

@@ -12,7 +12,7 @@
 .health-diary .body{--hd-ink:var(--hd-body)}.health-diary .intake{--hd-ink:var(--hd-intake)}.health-diary .activity{--hd-ink:var(--hd-sport)}
 .hd-satiety header{min-height:var(--farm-header-height)}
 .hd-trend{container:trends / inline-size;border-top:1px solid var(--border);padding-top:9px;display:flex;flex-direction:column;flex:1 0 auto}
-.hd-trend .hd-graph{flex:1 0 87px;min-height:87px}
+.hd-trend .hd-graph{flex:1 0 75px;height:75px;min-height:75px}
 .hd-trend header{gap:9px}
 .hd-range,.hd-entry{font-size:11px;color:var(--muted);background:none;padding:0;border:0;white-space:nowrap}
 .hd-range{margin-left:auto;cursor:pointer;font-family:inherit}
@@ -52,14 +52,19 @@
 .sat-info{font-size:10px;line-height:17px;border-top:1px solid var(--border);color:var(--muted)}
 .sat-row:is(.sat-red,.sat-warning)+.sat-info [role=status],.sat-info [role=alert]{color:var(--hd-body);font-weight:600}
 .sat-days{display:grid;grid-template-columns:17px repeat(15,minmax(0,1fr));font-size:10px;line-height:15px;color:var(--muted)}
-.sat-days span{height:15px;display:grid;place-items:center}
+.sat-info strong{color:var(--text)}
+.sat-info button{padding:0;font-size:inherit;color:#258464}
+.sat-info button:hover{text-decoration:underline}
+.sat-days span,.sat-days button{height:15px;width:100%;padding:0;display:grid;place-items:center}
 .sat-days>div:first-child span{justify-items:start}
 .sat-days .sat-weekend{background:rgba(116,135,198,.13)}
 .sat-days .sat-empty{--sat-color:color-mix(in srgb,var(--muted) 36%,var(--card))}
 .hd-trend .hd-goal{transform:translateY(-50%);white-space:nowrap;font-variant-numeric:tabular-nums}
 .hd-satiety .sat-record:disabled{opacity:1;color:var(--text)}
 .sat-days i{background:var(--sat-color);border-radius:50%;width:min(9px,75%);aspect-ratio:1}
-.sat-days span:hover i{transform:scale(1.18)}
+.sat-days button:hover{background:#43ac8026}
+.sat-days button[aria-pressed=true] i{outline:1.5px solid var(--text);outline-offset:1px}
+.sat-days button:focus-visible{outline:2px solid #516fff;outline-offset:-1px}
 .sat-days .sat-warning{display:grid;place-items:center;width:min(11px,94%);color:#fff;font:800 9px/1 Arial,sans-serif}
 .hd-dialog{width:min(400px,92vw);max-height:85vh;overflow:auto;border:1px solid #dbe1e5;border-radius:14px;padding:18px;background:#fff;color:#282e37;font:14px "Segoe UI","Microsoft YaHei",sans-serif}.hd-dialog::backdrop{background:#18263040}.hd-dialog header{justify-content:space-between}.hd-dialog button,.hd-dialog input,.hd-dialog select{font:inherit;color:inherit}.hd-dialog button{padding:4px 10px;background:#f4f6f7;border:1px solid #dee4e7;border-radius:7px}.hd-dialog .hd-tabs{display:flex;gap:6px;margin:14px 0}.hd-dialog [aria-pressed=true]{background:#e0f5ee;color:#177c60}.hd-dialog form,.hd-dialog label{display:grid;gap:5px}.hd-dialog form{gap:9px}.hd-fields{display:grid;grid-template-columns:1fr 1fr;gap:7px}.hd-dialog input,.hd-dialog select{border:1px solid #d9dee5;border-radius:6px;padding:6px;min-width:0}.hd-dialog details{margin-top:12px}.hd-dialog p[role=alert]{color:#af4840}
 

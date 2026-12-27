@@ -23,10 +23,10 @@ function Trend({view,edit}:{view:View;edit:()=>void}){
   const last=days.length-1;
   const ticks=[1,2,3].map(n=>Math.round(n*last/4));
   const graph=useRef<HTMLDivElement>(null);
-  const [{width:W,height:H},setSize]=useState({width:240,height:87});
+  const [{width:W,height:H},setSize]=useState({width:240,height:75});
   useEffect(()=>{
     const observer=new ResizeObserver(([{contentRect}])=>setSize({
-      width:Math.max(96,Math.round(contentRect.width)),height:Math.max(87,Math.round(contentRect.height))
+      width:Math.max(96,Math.round(contentRect.width)),height:Math.max(75,Math.round(contentRect.height))
     }));
     if(graph.current)observer.observe(graph.current);
     return ()=>observer.disconnect();
@@ -120,7 +120,13 @@ function Satiety({days}:{days:Day[]}) {
     }));
   });
   const scores=history.flatMap(col=>col.scores).filter((n):n is number=>typeof n==='number');
-  const recorded=history[history.length-1].scores[meals.indexOf(meal)];
+  const [dayIndex,selectDay]=useState(history.length-1);
+  const selected=history[dayIndex];
+  const past=selected.day!==today;
+  const recorded=selected.scores[meals.indexOf(meal)];
+  function pick(index:number,name:Meal){
+    selectDay(index);choose(name);change(null);report('');showHint('');
+  }
   const value=draft??recorded??7;
   const tone=satietyTone(value);
   const warning=tone==='warning';
@@ -129,8 +135,8 @@ function Satiety({days}:{days:Day[]}) {
   function save(){
     if(stamp().slice(0,10)!==today){report('日期已变，请刷新后重试');return;}
     try{
-      saveScore(window.localStorage,today,meal,value);
-      setHistory(prev=>prev.map(col=>col.day!==today?col:{
+      saveScore(window.localStorage,selected.day,meal,value);
+      setHistory(prev=>prev.map(col=>col.day!==selected.day?col:{
         ...col,scores:col.scores.map((score,i)=>meals[i]===meal?value:score)
       }));
       change(null);report('');
@@ -139,7 +145,7 @@ function Satiety({days}:{days:Day[]}) {
   return <section className="hd-satiety">
     <header><h3>饭后自评</h3>
       <div className="sat-meals">{meals.map(name=><button type="button" key={name} aria-pressed={meal===name}
-        onClick={()=>{choose(name);change(null);report('');showHint('');}}>{name}</button>)}</div>
+        onClick={()=>pick(dayIndex,name)}>{name}</button>)}</div>
     </header>
     <div className={'sat-row sat-'+tone} style={{'--sat-color':satietyColor(value),'--sat-track':satietyTrack} as React.CSSProperties}>
       <svg viewBox="0 0 24 24" aria-hidden="true" width="21" height="21">
@@ -150,27 +156,30 @@ function Satiety({days}:{days:Day[]}) {
         </g>
       </svg>
       <output htmlFor="sat-score">{value} 分饱{warning&&'!'}</output>
-      <input id="sat-score" type="range" min="0" max="12" step="0.1" value={value} aria-label={meal+'饱腹感，0 到 12 分'}
+      <input id="sat-score" type="range" min="0" max="12" step="0.1" value={value} aria-label={selected.day+' '+meal+'饱腹感，0 到 12 分'}
         title="0 还饿 · 5–7.5 适中 · 7.6–9 有点饱 · 9.1–9.9 过饱 · 10 很撑！ · 12 吃撑了，走动都难！" aria-valuetext={description}
         onChange={e=>{change(e.currentTarget.valueAsNumber);report('');}}/>
       <button type="button" className="sat-record" onClick={save} disabled={recorded===undefined||recorded===value}>
-        {recorded===undefined?'异常':recorded===value?'已记':recorded===null?'记录':'更新'}
+        {recorded===undefined?'异常':recorded===value?'已记':recorded!==null?'更新':past?'补记':'记录'}
       </button>
     </div>
-    <div className="sat-info"><span>近15天</span>
-      <span role={error?'alert':'status'}>{error||hint||(recorded===undefined?'读取异常，原值保留':value===12||draft!==null?satietyLabel(value):summary)}</span><span>今天</span>
+    <div className="sat-info">
+      {past?<strong>{selected.day.slice(5).replace('-','/')} {meal}</strong>:<span>近15天</span>}
+      <span role={error?'alert':'status'}>{error||hint||(recorded===undefined?'读取异常，原值保留':value===12||draft!==null?satietyLabel(value):summary)}</span>
+      {past?<button type="button" onClick={()=>pick(history.length-1,meal)}>回今天</button>:<span>今天</span>}
     </div>
     <div className="sat-days" aria-label="近15天饭后自评，底色标注周末">
       <div>{meals.map(m=><span key={m}>{m[0]}</span>)}</div>
-      {history.map(({day,scores})=><div key={day} className={weekend(day)?'sat-weekend':''}>
+      {history.map(({day,scores},index)=><div key={day} className={weekend(day)?'sat-weekend':''}>
         {scores.map((score,i)=>{
           const mark=typeof score==='number'&&satietyTone(score)==='warning'?'!':'';
           const detail=day.slice(5).replace('-','/')+' '+meals[i]+' '+(score===undefined?'异常':score===null?'未记':score+' 分饱'+mark);
-          return <span key={meals[i]} role="img" title={detail} aria-label={detail}
+          return <button type="button" key={meals[i]} title={detail} aria-label={detail}
+            aria-pressed={dayIndex===index&&meal===meals[i]} onClick={()=>pick(index,meals[i])}
             onPointerEnter={()=>showHint(detail)} onPointerLeave={()=>showHint('')}>
             {score===undefined?'?':score===null?<i className="sat-empty"/>:
               <i className={'sat-'+satietyTone(score)} style={{background:satietyColor(score)}}>{mark}</i>}
-          </span>;
+          </button>;
         })}
       </div>)}
     </div>

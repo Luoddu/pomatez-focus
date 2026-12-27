@@ -2,6 +2,7 @@ import { test } from "node:test";
 import assert from "node:assert/strict";
 import {
   durationText,
+  localUsageClock,
   displayUsage,
   monitorDetail,
   quotaDisplay,
@@ -13,6 +14,18 @@ test("quota expires into continuing total clock and excess lap, never a frozen z
   assert.equal(quotaDisplay(7201,60).laps,2);assert.equal(quotaDisplay(7201,60).clock,'2:00:01');
 });
 const now = new Date(2026, 9, 8, 12).getTime();
+test("local usage excludes projection, quota and yesterday, preserving measured zero",()=>{
+  const state=fixture();
+  state.sharedEntertainment={enabled:true,reservedMs:810000};
+  assert.ok(displayUsage(state,now).totalSeconds>100);
+  assert.equal(localUsageClock(state.usage,now),"0:01:40");
+  assert.equal(localUsageClock(state.usage,new Date(2026,9,9).getTime()),null);
+  assert.equal(localUsageClock(null,now),null);
+  for(const totalSeconds of [NaN,-1,Infinity]){
+    assert.equal(localUsageClock({...state.usage,totalSeconds},now),null);
+  }
+  assert.equal(localUsageClock({...state.usage,totalSeconds:0},now),"0:00:00");
+});
 function fixture() {
   return {
     status: "recording",

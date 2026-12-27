@@ -24,6 +24,12 @@ const day = (value) => {
     "0"
   )}-${String(d.getDate()).padStart(2, "0")}`;
 };
+// Only the local monitor's last confirmed sample counts, even with shared quota.
+export function localUsageClock(usage, now) {
+  return usage && usage.day === day(now) && Number.isFinite(usage.totalSeconds) && usage.totalSeconds >= 0
+    ? clockText(usage.totalSeconds)
+    : null;
+}
 // A short-lived projection for display only. Stored usage and reminder thresholds
 // remain the official query result; source heartbeats reconcile this estimate.
 export function displayUsage(state, now) {

@@ -181,21 +181,20 @@ input:focus-visible {
 
 /* ── 四象限：上排 重要且紧急/重要不紧急，下排 紧急不重要/不紧急不重要（象限缺失归入 unu）；生成/刷新已移至概览标题行。
    两行各是一条 flex 行：同行一空一有时空象限收成细条、有任务的占满并双列；
-   整体 flex 0 1 auto：空间不足时农场先到最小高，象限行再收缩、任务列表内部滚动，
-   开始专注永不被挤出首屏（该自适应上限替代固定 max-height） ── */
+   多出的高度留给象限，空间不足时任务列表内部滚动，保持农场与开始专注的位置。 */
 .quadrants {
   display: flex;
   flex-direction: column;
   gap: 14px;
   min-height: 0;
-  flex: 0 1 auto;
+  flex: 1 1 auto;
   overflow: visible;
 }
 .quad-row {
   display: flex;
   gap: 14px;
   align-items: stretch;
-  flex: 0 1 auto;
+  flex: 1 1 auto;
   min-height: 0;
 }
 .quad {
@@ -2235,9 +2234,10 @@ input:focus-visible {
   transform: translate(calc(-100% + 16px), calc(-100% - 8px));
 }
 
-/* 农场和健康栏共享可用高度。天空伸展，田地等比锚底。 */
+/* 两张卡的高度由健康栏内容确定，任务少时不再拉长天空。 */
 .farm-field {
-  flex: 1 1 auto;
+  flex: none;
+  height: 308px;
   display: flex;
   flex-direction: column;
   min-height: min-content;
